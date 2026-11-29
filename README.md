@@ -1,3 +1,7 @@
+Working on update 6.7 which will feature: <br>
+hopefully appimage build <br>
+updated hybrid analysis <br>
+store previous searches in sqlcipher <br><br>
 
 version 6.6.0.0 <br>
 Last updated: 10/26/2026 <br>
