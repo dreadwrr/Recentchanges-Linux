@@ -58,7 +58,9 @@ python -m venv .venv <br>
 source .venv/bin/activate <br>
 python -m pip install --upgrade pip <br>
 pip install -r requirements.txt <br>
-python main.py <br><br>
+python main.py <br>
+or <br>
+env LIBVA_DRIVER_NAME="" python main.py # for alarm sound playback for audio over hdmi <br><br>
 
 see [gpg setup](https://docs.google.com/document/d/1EJAKd1v41LTLN74eXHf5N_BdvGYlfU5Ai8oWBDSGeho/edit?tab=t.0#bookmark=id.kotw1gextu63) for troubleshooting <br><br>
 
