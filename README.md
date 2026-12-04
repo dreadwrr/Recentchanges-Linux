@@ -1,5 +1,5 @@
 Working on update 6.7 which will feature: <br>
-hopefully appimage build <br>
+appimage build <br>
 updated hybrid analysis <br>
 store previous searches in sqlcipher <br><br>
 
