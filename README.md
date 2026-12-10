@@ -1,7 +1,9 @@
-Working on update 6.7 which will feature: <br>
+Test for update 6.8 which will feature: <br>
 appimage build <br>
 updated hybrid analysis <br>
-store previous searches in sqlcipher <br><br>
+store and encrypt previous searches in database <br>
+new DMS and <->DEG buttons for calculator <br>
+other changes include new bash launch script, new optimizations and launcher script <br><br>
 
 version 6.6.0.0 <br>
 Last updated: 10/26/2026 <br>
