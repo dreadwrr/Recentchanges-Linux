@@ -1,4 +1,4 @@
-Test for update 6.8 which will feature: <br>
+Testing for update 6.8 which will feature: <br>
 appimage build <br>
 updated hybrid analysis <br>
 store and encrypt previous searches in database <br>
