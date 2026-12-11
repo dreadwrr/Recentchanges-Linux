@@ -3,7 +3,7 @@ appimage build <br>
 updated hybrid analysis <br>
 store and encrypt previous searches in database <br>
 new DMS and <->DEG buttons for calculator <br>
-other changes include new bash launch script, new optimizations and launcher script <br><br>
+new optimizations and bash launcher script <br><br>
 
 version 6.6.0.0 <br>
 Last updated: 10/26/2026 <br>
