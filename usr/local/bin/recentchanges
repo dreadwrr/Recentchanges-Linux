@@ -1,28 +1,48 @@
-#!/usr/bin/env bash
-# launcher script for recentchanges			recentchanges v6.6		08/21/2026
+#!/bin/sh
+# launcher script for recentchanges			recentchanges v6.8		12/16/2026
 app_install="/usr/local/recentchanges"
-. "$app_install"/scripts/versionquery
-. "$app_install"/scripts/validprogram.sh
 . "$app_install"/scripts/rntchangesfunctions
 res=1    ;    USR=$(whoami)
-if [[ "$1" = "-v" ]]; then get_vrn $1 ; elif [[ "$1" = "--help" ]] || [[ "$1" = "-h" ]] || [[ "$1" = "help" ]] || [[ "$1" = "-help" ]]; then get_vrn $1; fi
-if [ $USR != "root" ]; then  
+case "$1" in
+    -v|--version|-h|--help|help|-help)
+        exec python3 "$app_install/src/version_query.py" "$1"
+        ;;
+esac
+if [ "$USR" != "root" ]; then
     setup_exports $1
-    echo "Please enter your root password below"
-    # sudo -k
+    sudo -n -v || echo "Please enter your root password below"
+    # sudo -k  # clears credentials for regular sudo commands
     # exec sudo XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" XDG_STATE_DIR="$XDG_STATE_DIR" LAUNCHED_NON_ROOT="$LAUNCHED_NON_ROOT" -- "$0" $USR "$PWD" $1 "$2" $3  # change for working with
     # su - root -s /bin/bash -c 'export XDG_RUNTIME_DIR="$1" ; export XDG_STATE_DIR='$2' ; export LAUNCHED_NON_ROOT="$3" ; exec "$4" "$5" "$6" "$7" "$8" "$9"' _ "$XDG_RUNTIME_DIR" "$XDG_STATE_DIR" "$LAUNCHED_NON_ROOT" "$0" "$USR" "$PWD" "$1" "$2" "$3"
-    su - -c "export CMD_LINE='$CMD_LINE' ; export XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR' ; XDG_STATE_DIR='$XDG_STATE_DIR' ; export LAUNCHED_NON_ROOT='$LAUNCHED_NON_ROOT' ; '$0' '$USR' '$PWD' '$1' '$2' $3"  #  DISPLAY='$DISPLAY' XAUTHORITY='$XAUTHORITY'
-    res=$?
-    output_results
+
+    #sudo env \
+    #    DISPLAY="$DISPLAY" \
+    #    XAUTHORITY="$XAUTHORITY" \
+    #    CMD_LINE="$CMD_LINE" \
+    #    XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
+    #    XDG_STATE_DIR="$XDG_STATE_DIR" \
+    #    LAUNCHED_NON_ROOT="$LAUNCHED_NON_ROOT" \
+    #    -- "$0" "$USR" "$PWD" "$1" "$2" "$3"
+
+    sudo su - -c "
+    export DISPLAY='$DISPLAY'
+    export XAUTHORITY='$XAUTHORITY'
+    export CMD_LINE='$CMD_LINE'
+    export XDG_RUNTIME_DIR='$XDG_RUNTIME_DIR'
+    export XDG_STATE_DIR='$XDG_STATE_DIR'
+    export LAUNCHED_NON_ROOT='$LAUNCHED_NON_ROOT'
+    '$0' '$USR' '$PWD' '$1' '$2' $3"
+    # res=$?
+    # output_results
+    exit
 fi
 
-if [[ -z "$LAUNCHED_NON_ROOT" ]]; then
-    echo "$0" query and text editor cant be run as root. comment out this line if always run as root && exit 0
+if [ -z "$LAUNCHED_NON_ROOT" ]; then
+    echo "$0 query and text editor cant be run as root. comment out this line if always run as root" && exit 0
     setup_exports $1
     "$app_install"/recentchanges $USR "$PWD" "$@"
-    res=$?
-    output_results
+    # res=$?
+    # output_results
 fi
 
 "$app_install"/recentchanges "$@"
