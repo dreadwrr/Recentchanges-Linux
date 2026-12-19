@@ -4,7 +4,10 @@ if [ $# -lt 2 ]; then echo "recent helper required no of args: 2" ; exit 1 ; fi
 script_path="$( dirname "$0")"
 
 app_image="/usr/local/recentchanges/Linux_file_search_app_with_hybrid_analysis-x86_64.AppImage"
-[ -f "$app_image" ] && { shift ; exec "$app_image" "$@" ; }
+if [ "$1" = "$app_image" ]; then 
+    [ -f "$app_image" ] || { echo "error no appimage found $1" ; exit ; }
+    shift ; exec "$app_image" "$@"
+fi
 
 venv="$script_path/.venv/bin/python3"
 SCRIPT="$script_path/main.py"
