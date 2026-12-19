@@ -1,4 +1,4 @@
-updated repo with 6.8 and testing appimage <br><br>
+updated repo with 6.8 and testing appimage before release <br><br>
 
 version 6.6.0.0 <br>
 Last updated: 10/26/2026 <br>
