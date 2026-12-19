@@ -1,45 +1,60 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # first check if pyinstaller and launch. check for any python dependencies or look for venv or prompt to install venv. then launch recentchanges app.
 scroll_term() { echo "Press enter to quit" ; read -r ; }
 export LIBVA_DRIVER_NAME=""
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)  # SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+#or
+#SCRIPT_DIR=$( sed -n 's/.*app_install="\([^"]*\)".*/\1/p' $CONFIG_FILE)
+#SCRIPT_DIR=$( grep -Fm 1 "app_install=" "$CONFIG_FILE" | awk -F'"' '{print $2}')
+
 app_install=$SCRIPT_DIR
+app_image="/usr/local/recentchanges/Linux_file_search_app_with_hybrid_analysis-x86_64.AppImage"  # app_image=$( find "$SCRIPT_DIR" -type f -name "*recent.appimage")  # /usr/local/recentchanges
 pyinstall="$app_install/main"
 output="$app_install"/.venv  # default virtual environment name
 
 cd "$app_install" || exit
+[ -f "$app_image" ] && [ ! -x "$app_image" ] && { echo "$app_image is not executable" ; exit 1 ; }
+[ -x "$app_image" ] && exec "$app_image" "$@"
+
 # if pyinstall run
-[[ -f "$pyinstall" && ! -x "$pyinstall" ]] && { echo "$pyinstall is not executable" ; }
-[[ -x "$pyinstall" ]] && exec "$pyinstall" "$@"
+[ -f "$pyinstall" ] && [ ! -x "$pyinstall" ] && { echo "$pyinstall is not executable" ; }
+[ -x "$pyinstall" ] && exec "$pyinstall" "$@"
 # locate existing venv
 venv="$( find "$app_install" -maxdepth 3 \( -type l -o -type f \) -path '*/bin/python*' -print -quit 2>/dev/null)"
 PY_EXE=$venv
 
-[[ -z "$venv" ]] && PY_EXE="$(command -v python3 || command -v python)"
+[ -z "$venv" ] && PY_EXE="$(command -v python3 || command -v python)"
 
-if [[ -n "$PY_EXE" ]]; then
+if [ -n "$PY_EXE" ]; then
     # default see if any sys dep and run
     if "$PY_EXE" -c 'import PySide6, psutil, tomlkit' >/dev/null 2>&1; then
         "$PY_EXE" main.py "$@"
-        res=$? ; [[ $res -ne 0 && $res -ne 1 ]] && scroll_term $res ; exit $res  # could be dep issue add small delay so error can be seen
+        res=$? ; [ $res -ne 0 ] && [ $res -ne 1 ] && scroll_term $res ; exit $res  # could be dep issue add small delay so error can be seen
     else  # or prompt and try with venv
 
         if [ -z "$venv" ]; then
-            echo "recentchanges could not locate dependencies. install venv in $app_install [Y,n] ?"
-            read input
-            if [[ "$input" =~ ^[Yy]$ ]]; then
-                if ! "$PY_EXE" -m venv "$output"; then echo "Failed to create virtual environment. Exiting..." >&2 ; fi
-                echo "Installing dependencies from requirements.txt for $output..."
-                "$output/bin/python" -m pip install --upgrade pip
-                "$output/bin/pip" install -r "$app_install/requirements.txt"  # first run
-                "$output/bin/python" main.py "$@"
-                res=$? ; [[ $res -ne 0 && $res -ne 1 ]] && scroll_term ; exit $res
-            else
-                echo "couldnt find python quitting"
-            fi
-
-        else
-            echo "a previous venv with missing dependencies is present at $venv. remove it and try again"
+            while :; do
+                echo "recentchanges could not locate dependencies. install venv in $app_install [Y,n] ?"
+                read input
+                case $input in
+                    [Yy]|[Yy][Ee][Ss])
+                        if ! "$PY_EXE" -m venv "$output"; then echo "Failed to create virtual environment. Exiting..." >&2 ; fi
+                        echo "Installing dependencies from requirements.txt for $output..."
+                        "$output/bin/python" -m pip install --upgrade pip
+                        "$output/bin/pip" install -r "$app_install/requirements.txt"  # first run
+                        "$output/bin/python" main.py "$@"
+                        res=$? ; [ $res -ne 0 ] && [ $res -ne 1 ] && scroll_term ; exit $res
+                        ;;
+                    [Nn]|[Nn][Oo])
+                        echo "a previous venv with missing dependencies is present at $venv. remove it and try again"
+                        break
+                        ;;
+                    *)
+                        echo "Invalid input, please enter 'Y' or 'N'."
+                        ;;
+                esac
+            done
         fi
     fi
 else

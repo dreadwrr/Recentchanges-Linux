@@ -1,11 +1,19 @@
-#!/usr/bin/env bash
-# run set tasks for recentchanges qt gui. takes target python verify at least two args. then verify target is application
-if [[ $# -lt 2 ]]; then echo "recent helper required no of args: 2" ; exit 1 ; fi
+#!/bin/sh
+# run set tasks for recentchanges qt gui. check for appimage or takes target python verify at least two args. then verify target is application
+if [ $# -lt 2 ]; then echo "recent helper required no of args: 2" ; exit 1 ; fi
 script_path="$( dirname "$0")"
-SCRIPT="$script_path/main.py"
-if [[ "$SCRIPT" != "$2" ]]; then echo "allowed script $SCRIPT" ; exit 1 ; fi
 
+app_image="/usr/local/recentchanges/Linux_file_search_app_with_hybrid_analysis-x86_64.AppImage"
+[ -f "$app_image" ] && { shift ; exec "$app_image" "$@" ; }
+
+venv="$script_path/.venv/bin/python3"
+SCRIPT="$script_path/main.py"
 PY_EXE="$1"
 
-exec "$PY_EXE" "$2" "${@:3}"
+[ "$PY_EXE" != "/usr/bin/python" ] && [ "$PY_EXE" != "/usr/bin/python3" ] && PY_EXE="$script_path/.venv/bin/python3"
+
+if [ "$SCRIPT" != "$2" ]; then echo "allowed script $SCRIPT" ; exit 1 ; fi
+
+shift 2
+exec "$PY_EXE" "$SCRIPT" "$@"
 

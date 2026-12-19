@@ -1,4 +1,4 @@
-# 10/24/2026              Qt gui linux                 Developer buddy 6.6.0.0
+# 12/05/2026              Qt gui linux                 Developer buddy 6.8
 import glob
 import logging
 import multiprocessing
@@ -17,6 +17,7 @@ from src.alarmclock import AlarmClock
 from src.calculator import SCalculator
 from src.config import dump_j_settings
 from src.config import dump_toml
+from src.config import load_j_settings
 from src.config import load_toml
 from src.config import update_dict
 from src.config import update_j_settings
@@ -25,6 +26,8 @@ from src.config import update_toml_values
 from src.configfunctions import check_config
 from src.configfunctions import find_gnupg_home
 from src.configfunctions import get_config
+from src.configfunctions import get_toml
+from src.configfunctions import find_install
 from src.dbmexec import DBMexec
 from src.dbworkerstream import DbWorkerIncremental
 from src.generalworker import GeneralWorker
@@ -36,8 +39,6 @@ from src.gpgkeymanagement import genkey
 from src.gpgkeymanagement import iskey
 from src.imageraster import raised_image
 from src.inotifyfunctions import process_by_target
-from src.inotifyfunctions import process_kill
-from src.inotifyfunctions import strup
 from src.inotifyfunctions import trim_tout
 from src.logs import change_logger
 from src.logs import check_log_perms
@@ -76,7 +77,7 @@ from src.qtfunctions import check_for_updates
 from src.qtfunctions import clear_from_extn_tbl
 from src.qtfunctions import commit_note_history
 from src.qtfunctions import fill_extensions
-from src.qtfunctions import get_help
+# from src.qtfunctions import get_help
 from src.qtfunctions import get_history_view
 from src.qtfunctions import get_timezone
 from src.qtfunctions import has_log_data
@@ -110,6 +111,7 @@ from src.rntchangesfunctions import removefile
 from src.rntchangesfunctions import resolve_editor
 from src.rntchangesfunctions import time_convert
 from src.ui_mainwindow import Ui_MainWindow
+from src.version_query import get_vrn
 from src.xzmprofile import XzmProfile
 
 
@@ -125,13 +127,17 @@ class MainWindow(QMainWindow):
     reload_sj_sn = Signal(int, object, str, bool)  # also update drive combo on complete
 
     def __init__(
-        self, appdata_local, home_dir, xdg_config, xdg_runtime, xdg_state, pst_data, config, j_settings, toml_file, json_file, log_dir, log_path, ll_level, driveTYPE,
+        self, basedir, appdata_local, home_dir, xdg_config, xdg_runtime, xdg_state, pst_data, config, j_settings, toml_file, json_file, log_dir, log_path, ll_level, driveTYPE,
         distro_name, dbopt, dbtarget, cache_s, cache_s_str, systimeche, suffix, gpg_path, gnupg_home, dspEDITOR, dspPATH, popPATH, alarm_soundFILE,
         alarm_set_soundFILE, downloads, email, usr, cachermPATTERNS, supbrwLIST, uid, gid, tempdir
     ):
+
         super().__init__()
         self.ui = Ui_MainWindow()
         self.ui.setupUi(self)
+
+        # 12/05/2026
+        self.basedir = basedir  # search target
 
         self.toml_file = toml_file
         self.sj = json_file
@@ -159,7 +165,6 @@ class MainWindow(QMainWindow):
         self.cachermPATTERNS = cachermPATTERNS
         self.supbrwLIST = supbrwLIST
         self.tempdir = tempdir  # thisapp
-
         self.config = None
         self.analytics = config['analytics']['analytics']
         self.feedback = config['analytics']['feedback']
@@ -178,7 +183,6 @@ class MainWindow(QMainWindow):
         self.alarmCOLOR = config['display']['alarmCOLOR']
         self.moduleNAME = config['paths']['moduleNAME']  # diff file prefix
         self.python = config['search']['python']
-        self.basedir = config['search']['drive']  # search target
         self.oldbasedir = self.basedir
         self.exclDIRS = user_path(config['search']['exclDIRS'], usr)
         self.extensions = config['search']['extension']
@@ -217,10 +221,10 @@ class MainWindow(QMainWindow):
         # QTimer.singleShot(5000, self.display_db)
 
         # Vars
-        self.app_version = "6.6.0.0"
+        self.app_version = "6.8"
 
-        self.dispatch = appdata_local / "set_recent_helper"  # normal python use see ln 269 for pyinstaller detect
-        self.app = str(appdata_local / "main.py")
+        self.dispatch = "/usr/local/recentchanges/set_recent_helper"  # appdata_local / "set_recent_helper"  # normal python use see ln 310 for pyinstaller detect
+        self.app = [sys.executable, str(appdata_local / "main.py")]  # str(appdata_local / "main.py")
 
         base_temp = Path("/tmp")
         self.pwd = os.getcwd()
@@ -243,7 +247,7 @@ class MainWindow(QMainWindow):
         self.pst_data = pst_data  # home_dir / ".local" / "share" / "recentchanges"
         self.user_resources = pst_data / "Resources"
 
-        self.filter_file = appdata_local / "filter.py"
+        self.filter_file = pst_data / "filter.toml"  # appdata_local / "tilter.toml"
         flth_frm = pst_data / "flth.csv"
         self.flth = str(flth_frm)
 
@@ -287,6 +291,15 @@ class MainWindow(QMainWindow):
 
         self.defaultdiff = os.path.join(self.usrDIR, f'{self.moduleNAME}xSystemDiffFromLastSearch500.txt')
 
+        # 11/26/2026 update to support appimage
+        # os.makedirs(pst_data, mode=0o755, exist_ok=True)
+        filters = get_toml(self.filter_file, appdata_local, "filter.toml", "filter.toml", "filter", usr, uid, gid)
+        if not filters:
+            raise FileNotFoundError(f"{os.path.join(appdata_local, "config", "filter.toml")} not found")
+        filterhitRESET = filters.get("filterhitRESET", None)  # _toml
+        self.filterhitRESET = filterhitRESET
+        # end 11/26/2026
+
         self.file_out = xdg_runtime / "file_output"  # default result file
 
         self.tomldefault = config_local / "config.bak"
@@ -296,9 +309,14 @@ class MainWindow(QMainWindow):
         self.sys_a, self.sys_b = sys_tables
 
         self.is_pyinstall = False
-        if getattr(sys, "frozen", False) or "__compiled__" in globals():
+        self.appimage = None
+        app_image = os.environ.get("APPIMAGE")
+        if app_image:
+            self.app = [app_image]
+            self.appimage = app_image
+        elif getattr(sys, "frozen", False) or "__compiled__" in globals():
             self.is_pyinstall = True
-            self.dispatch = Path(sys.argv[0]).resolve()  # set internal python
+            self.dispatch = Path(sys.argv[0]).resolve()  # sys.executable # set internal python
         self.is_polkit = False
         self.isexec = False
 
@@ -455,7 +473,11 @@ class MainWindow(QMainWindow):
     def set_nc(self, nc):
         self.nc = nc
 
-    def install_clock(self, sound_file, sound_set_file):
+    @Slot(str)
+    def src_output(self, src_path):
+        window_message(self, src_path, "Root folder", False)
+
+    def install_clock(self, sound_path, sound_set_path):
         old_widget = self.ui.widget
         layout = self.ui.gridLayout
         index = layout.indexOf(old_widget)
@@ -463,12 +485,9 @@ class MainWindow(QMainWindow):
         layout.removeWidget(old_widget)
         old_widget.deleteLater()
 
-        sound_path = os.path.join(self.resources, sound_file) if sound_file else None
-        sound_set_path = os.path.join(self.resources, sound_set_file) if sound_set_file else None
-
         if self.alarmCOLOR == "":
             self.alarmCOLOR = None
-        self.ui.widget = AlarmClock(self, theme=self.alarmCOLOR, _24hformat=self.alarm_24h, sound_file=sound_path, sound_set_file=sound_set_path)
+        self.ui.widget = AlarmClock(self.lclhome, theme=self.alarmCOLOR, _24hformat=self.alarm_24h, sound_file=sound_path, sound_set_file=sound_set_path, parent=self)
 
         layout.addWidget(self.ui.widget, *position)
         # self.ui.widget.setMinimumSize(QSize(539, 128))
@@ -526,28 +545,31 @@ class MainWindow(QMainWindow):
         self.ui.actionDiag1.triggered.connect(self.show_status)
 
         # 07/10/2026
-        # top open watchdog directory <app install>/scripts
+        # to open watchdog directory <app install>/scripts
+        # self.ui.actionWatchdog.triggered.connect(lambda: load_explorer(self.lclscripts))
+        # same as above but as root
         # argstwo = ["run", "filemanager", str(self.lclscripts), str(self.lclscripts)]
         # argstwo = argstwo if self.is_pyinstall else [sys.executable, self.app] + argstwo
-        # self.ui.actionWatchdog.triggered.connect(lambda: run_set_helper(self.dispatch, argstwo, self.is_polkit))  # self.ui.actionWatchdog.triggered.connect(lambda: load_explorer(self.lclscripts))
+        # self.ui.actionWatchdog.triggered.connect(lambda: run_set_helper(self.dispatch, argstwo, self.is_polkit))
         # end to open watchdog directory
+
         # 08/21/2026
         self.ui.actionWatchdog.triggered.connect(self.load_watchdog)
         self.ui.actionStop_watchdog.triggered.connect(self.stop_watchdog)
-        # instead open the file_creation_log.txt
-        # self.ui.actionWatchdog.triggered.connect(lambda: display(self.dspEDITOR, self.inotify_creation_file, self.dspPATH, True))  # non root
+        # open the file_creation_log.txt
+        # self.ui.actionWatchdog.triggered.connect(lambda: display(self.dspEDITOR, self.inotify_creation_file, self.dspPATH, True))  # non root # 12/01/2026 no need to open as root
 
+        # same as above but if list is changed further down it can break?
         # args = ["run", "display", str(self.dspEDITOR), str(self.inotify_creation_file), str(self.dspPATH)]
         # args = args if self.is_pyinstall else [sys.executable, self.app] + args
         # self.ui.actionFile_creation_log.triggered.connect(lambda _checked=False, args=args: run_set_helper(self.dispatch, args, self.is_polkit))
 
-        if not self.is_pyinstall:
-
-            self.ui.actionFile_creation_log.triggered.connect(lambda _checked=False: run_set_helper(self.dispatch, [sys.executable, self.app, "run", "display", str(self.dspEDITOR), str(self.inotify_creation_file), str(self.dspPATH)], self.is_polkit))
-        else:
-            self.ui.actionFile_creation_log.triggered.connect(lambda _checked=False: run_set_helper(self.dispatch, ["run", "display", str(self.dspEDITOR), str(self.inotify_creation_file), str(self.dspPATH)], self.is_polkit))
-
-        # end instead open the file_creation_log.txt
+        # 12/01/2026 commented out. opens text editor as root for inotify_creation_file. use instead of above args list
+        # if not self.is_pyinstall:
+        #     self.ui.actionFile_creation_log.triggered.connect(lambda _checked=False: run_set_helper(self.dispatch, [sys.executable, self.app, "run", "display", str(self.dspEDITOR), str(self.inotify_creation_file), str(self.dspPATH)], self.is_polkit))
+        # else:
+        #     self.ui.actionFile_creation_log.triggered.connect(lambda _checked=False: run_set_helper(self.dispatch, ["run", "display", str(self.dspEDITOR), str(self.inotify_creation_file), str(self.dspPATH)], self.is_polkit))
+        # end open the file_creation_log.txt
 
         self.ui.actionLogging.triggered.connect(lambda: display(self.dspEDITOR, self.log_path, self.dspPATH, True))
 
@@ -561,7 +583,10 @@ class MainWindow(QMainWindow):
         self.ui.actionDrive_read_test.triggered.connect(self.execute_benchmark)
         self.ui.actionAbout.triggered.connect(lambda: help_about(self.lclhome, self.ui.hudt, self.app_version))
         self.ui.actionResource.triggered.connect(self.open_resource)
-        self.ui.actionHelp.triggered.connect(lambda: get_help(self.lclscripts, self.resources, self.ui.hudt))
+
+        # self.ui.actionHelp.triggered.connect(lambda: get_help(self.lclscripts, self.resources, self.ui.hudt))
+        # self.ui.actionHelp.triggered.connect(lambda: get_vrn("-h"))
+        self.ui.actionHelp.triggered.connect(self.get_help)
         # end Menu bar
 
         # # 1 left <
@@ -573,10 +598,14 @@ class MainWindow(QMainWindow):
         # #1 mid ^ Stop Reset defaults button
         self.ui.resetButton.clicked.connect(self.x_action)
         self.ui.stopButton.clicked.connect(self.x_action)
-        # Find createdfiles
+        # Find
+        # createdfiles
         self.ui.downloadButton.clicked.connect(lambda: self.find_downloads(self.basedir))
         self.ui.rmvButton.clicked.connect(self.rmv_idx_drive)
         self.ui.addButton.clicked.connect(self.idx_drive)
+        # --SRC
+        self.ui.frootButton.clicked.connect((lambda checked=False, s=self.ui.frootButton: self.tsearch(s)))
+        self.ui.rootButton.clicked.connect((lambda checked=False, s=self.ui.rootButton: self.tsearch(s)))
         # right >
         self.ui.jpgb.clicked.connect(self.load_jpg)
 
@@ -591,41 +620,42 @@ class MainWindow(QMainWindow):
         # menu.addAction("Open terminal", lambda: load_konsole(self.lclhome, popPATH=self.popPATH)) # original
         """ porteus / nemesis """
 
-        # 06/05/2026 removed for exlorer button closer to newer than file. see ln 553
+        # 06/05/2026 removed for exlorer button closer to newer than file. see ln 662
         # menu.addAction("Open file manager", lambda: run_set_helper(self.dispatch, ["run", "filemanager", str(self.lclhome), self.popPATH], self.is_polkit))
 
         args = ["run", "terminal", str(self.lclhome), self.popPATH]
-        args = args if self.is_pyinstall else [sys.executable, self.app] + args
+        args = args if self.is_pyinstall else self.app + args  # [sys.executable, self.app]
 
         menu.addAction("Open terminal", lambda args=args: run_set_helper(self.dispatch, args, self.is_polkit))
         # end 06/05/2026 addition
 
         menu.addSeparator()
-
+        # 11/30/2026 commented out below
         # args = ["run", "display", str(self.dspEDITOR), str(self.filter_file), str(self.dspPATH)]
         # args = args if self.is_pyinstall else [sys.executable, self.app] + args
         # menu.addAction("Filter", lambda args=args: run_set_helper(self.dispatch, args, self.is_polkit))  # filter is owned by root so use sudo or polkit
 
-        if not self.is_pyinstall:
-            menu.addAction(
-                "Filter",
-                lambda: run_set_helper(
-                    self.dispatch,
-                    [sys.executable, self.app, "run", "display", str(self.dspEDITOR), str(self.filter_file), str(self.dspPATH)],
-                    self.is_polkit,
-                )
-            )
-        else:
-            menu.addAction(
-                "Filter",
-                lambda: run_set_helper(
-                    self.dispatch,
-                    ["run", "display", str(self.dspEDITOR), str(self.filter_file), str(self.dspPATH)],
-                    self.is_polkit,
-                )
-            )
+        # when filter was in appdata_local and owned by root
+        # if not self.is_pyinstall:
+        #     menu.addAction(
+        #         "Filter",
+        #         lambda: run_set_helper(
+        #             self.dispatch,
+        #             [sys.executable, self.app, "run", "display", str(self.dspEDITOR), str(self.filter_file), str(self.dspPATH)],
+        #             self.is_polkit,
+        #         )
+        #     )
+        # else:
+        #     menu.addAction(
+        #         "Filter",
+        #         lambda: run_set_helper(
+        #             self.dispatch,
+        #             ["run", "display", str(self.dspEDITOR), str(self.filter_file), str(self.dspPATH)],
+        #             self.is_polkit,
+        #         )
+        #     )
 
-        # menu.addAction("Filter", lambda: display(self.dspEDITOR, self.filter_file, self.dspPATH, True))
+        menu.addAction("Filter", lambda: display(self.dspEDITOR, self.filter_file, self.dspPATH, True))  # 11/30/2026 uncommented
 
         menu.addAction("Clear Hudt", lambda: self.ui.hudt.clear())
         menu.addAction("List fonts", lambda: available_fonts(self.ui.hudt))
@@ -639,13 +669,14 @@ class MainWindow(QMainWindow):
         self.ui.ftimebf.clicked.connect(lambda checked=False, s=self.ui.ftimebf: self.tsearch(s, True))
         self.ui.stimeb.clicked.connect(lambda checked=False, s=self.ui.stimeb: self.tsearch(s))
         self.ui.stimebf.clicked.connect(lambda checked=False, s=self.ui.stimebf: self.tsearch(s, True))
+        self.ui.combftimeout.currentTextChanged.connect(self.update_combftimeout_tooltip)
         # New than search
         self.ui.ntsb.clicked.connect(self.ntsearch)
         self.ui.ntbrowseb.clicked.connect(self.ntsearch)
         self.ui.ntbrowseb2.clicked.connect(self.ntsearch)
 
         args = ["run", "filemanager", str(self.lclhome), self.popPATH]
-        args = args if self.is_pyinstall else [sys.executable, self.app] + args
+        args = args if self.is_pyinstall else self.app + args  # [sys.executable, self.app]
 
         self.ui.ntbrowseb3.clicked.connect(lambda: run_set_helper(self.dispatch, args, self.is_polkit))
         # End Top search
@@ -930,7 +961,7 @@ class MainWindow(QMainWindow):
                     distro = "porteus"
 
             args = ["run", "setclock", region, zone, distro, str(sync_clock), str(dual_boot)]
-            args = args if self.is_pyinstall else [sys.executable, self.app] + args
+            args = args if self.is_pyinstall else self.app + args  # [sys.executable, self.app]
 
             # self.setEnabled(False)
             self.proc = ProcessHandler(self.lclhome, self.xdg_settings, self.ui.dbmainlabel.text(), self.is_polkit)
@@ -951,6 +982,7 @@ class MainWindow(QMainWindow):
 
     # after startup change the alarm sounds from the custom button
     def save_sound_to_toml(self, valid_sound, is_set_sound, new_source):
+        sound_file = old_source = None  # old_sound_file = None
         if new_source:
 
             sound_file = os.path.basename(new_source)
@@ -958,11 +990,19 @@ class MainWindow(QMainWindow):
             if valid_sound:
 
                 if is_set_sound:
-                    self.alarm_set_soundFILE = sound_file
+                    old_source = self.alarm_set_soundFILE
+                    self.alarm_set_soundFILE = new_source
                     setting = "alarm_set_soundFILE"
                 else:
-                    self.alarm_soundFILE = sound_file
+                    old_source = self.alarm_soundFILE
+                    self.alarm_soundFILE = new_source
                     setting = "alarm_soundFILE"
+
+                # remove the old file to save space
+                if old_source and os.path.abspath(old_source) != os.path.abspath(new_source):
+                    # old_sound_file = os.path.basename(old_source)
+                    # old_source = os.path.join(self.user_resources, old_sound_file)
+                    removefile(old_source)
 
                 update_toml_setting("display", setting, sound_file, self.toml_file)
             # dont save to toml
@@ -971,8 +1011,8 @@ class MainWindow(QMainWindow):
                 print("Invalid media was unable to copy to", new_source)
 
                 if self.new_sound_file:
-                    # it was copied to \\Resources\\ and is invalid so delete it
-                    sound_file = os.path.join(self.resources, sound_file)
+                    # it was copied to \\self.pst_data\\Resources\\ and is invalid so delete it
+                    sound_file = os.path.join(self.user_resources, sound_file)
                     removefile(sound_file)
         self.new_sound_file = None
 
@@ -1170,6 +1210,11 @@ class MainWindow(QMainWindow):
                 low_water = updated_config['search']['low_water']
                 min_span = updated_config['search']['min_span']
                 basedir = updated_config['search']['drive']
+                # 12/05/2026
+                # has_changes = False
+                if basedir.rstrip('/') == '/mnt/live/memory/changes':
+                    basedir = '/'  # set it from /mnt/live/memory/changes to / so the app works
+                    # has_changes = True
                 extensions = updated_config['search']['extension']
                 proteusEXTN = updated_config['shield']['proteusEXTN']
                 proteusPATH = updated_config['shield']['proteusPATH']
@@ -1229,16 +1274,17 @@ class MainWindow(QMainWindow):
                 new_downloads = updated_downloads != self.downloads
 
                 is_alarm_path = False  # a sound file was changed
-                sound_file_path = None
-                set_sound_file_path = None
-                if self.alarm_soundFILE != alarm_soundFILE:
-                    is_alarm_path = True
-                    if alarm_soundFILE:
-                        sound_file_path = os.path.join(self.resources, alarm_soundFILE)
-                if self.alarm_set_soundFILE != alarm_set_soundFILE:
-                    is_alarm_path = True
-                    if alarm_set_soundFILE:
-                        set_sound_file_path = os.path.join(self.resources, alarm_set_soundFILE)
+                sound_file_path = set_sound_file_path = None
+                if alarm_soundFILE:
+                    alarm_soundFILE = os.path.join(self.user_resources, alarm_soundFILE)
+                    if alarm_soundFILE != self.alarm_soundFILE:
+                        is_alarm_path = True
+                        sound_file_path = alarm_soundFILE
+                if alarm_set_soundFILE:
+                    alarm_set_soundFILE = os.path.join(self.user_resources, alarm_set_soundFILE)
+                    if alarm_set_soundFILE != self.alarm_set_soundFILE:
+                        is_alarm_path = True
+                        set_sound_file_path = alarm_set_soundFILE
 
                 for x in (decimals, cTHRESHOLD, randintMAX, randintMIN):
                     if not isinstance(x, int):
@@ -1313,7 +1359,7 @@ class MainWindow(QMainWindow):
 
                         cache_s, systimeche, drive_idx, driveTYPE = setup_drive_cache(
                             basedir, self.lclhome, self.dbopt, self.dbtarget, self.sj, self.toml_file, self.cache_s_str, driveTYPE,
-                            self.usr, self.email, j_settings=self.j_settings, partuuid=uuid, iqt=True
+                            self.usr, self.uid, self.gid, self.email, self.j_settings, partuuid=uuid, iqt=True
                         )
                         if not cache_s or not drive_idx or not self.j_settings:
                             raise DriveLogicError(f"Failed to build cache file for {basedir} in setup_drive_cache")
@@ -1358,11 +1404,13 @@ class MainWindow(QMainWindow):
                     self.change_clock()
 
                 if is_alarm_path:
-                    self.alarm_soundFILE = alarm_soundFILE
-                    self.alarm_set_soundFILE = alarm_set_soundFILE
+                    if sound_file_path:
+                        self.alarm_soundFILE = sound_file_path
+                        self.ui.widget.sound_file = sound_file_path
+                    if set_sound_file_path:
+                        self.alarm_set_soundFILE = set_sound_file_path
+                        self.ui.widget.sound_set_file = set_sound_file_path
 
-                    self.ui.widget.sound_file = sound_file_path
-                    self.ui.widget.sound_set_file = set_sound_file_path
                     self.ui.widget.validate_sounds()
 
                 if c_change:
@@ -1670,6 +1718,15 @@ class MainWindow(QMainWindow):
         #     hudt(f'{key}: {v}')
         # print(f'\nindex: {self.basedirs.current_index}\n')
 
+    def get_help(self):
+        self.ui.hudt.clear()
+        get_vrn("-h")
+
+    def update_combftimeout_tooltip(self, value):
+        # t = self.ui.combftimeout.currentText()
+        value = "recentchanges output" if value == "/tmp" else "recentchanges search output"
+        self.ui.combftimeout.setToolTip(value)
+
     def set_dirtybit(self):
         self.dirtybit = True
 
@@ -1742,13 +1799,15 @@ class MainWindow(QMainWindow):
     def open_calculator(self, mode=None):
         if self.calculator is None:
             if mode:
-                self.calculator = SCalculator(self.lclhome, "scientific", self.cTHRESHOLD, self.decimals, "block", self.chistory,
-                                              self.saved_history, self.randintMAX, self.randintMIN, self.ui.hudt,
-                                              self.clogLEVEL, None)
+                self.calculator = SCalculator(
+                    self.lclhome, "scientific", self.cTHRESHOLD, self.decimals, "block", self.chistory, self.saved_history,
+                    self.randintMAX, self.randintMIN, self.ui.hudt, self.clogLEVEL, None
+                )
             else:
-                self.calculator = SCalculator(self.lclhome, self.cmode, self.cTHRESHOLD, self.decimals, self.ctheme, self.chistory,
-                                              self.saved_history, self.randintMAX, self.randintMIN, self.ui.hudt,
-                                              self.clogLEVEL, None)
+                self.calculator = SCalculator(
+                    self.lclhome, self.cmode, self.cTHRESHOLD, self.decimals, self.ctheme, self.chistory, self.saved_history,
+                    self.randintMAX, self.randintMIN, self.ui.hudt, self.clogLEVEL, None
+                )
             self.calculator.complete.connect(self.on_calc_closed)
         self.calculator.show()
         self.calculator.raise_()
@@ -1843,11 +1902,11 @@ class MainWindow(QMainWindow):
     def copy_sound(self, sound_file):
         new_sound_file = False
         filename = os.path.basename(sound_file)
-        dest = os.path.join(self.resources, filename)
+        dest = os.path.join(self.user_resources, filename)
         # print(os.path.dirname(sound_file))
-        # print(str(self.resources))
+        # print(str(self.resources)) # print(str(self.user_resources))
         # no need to copy the file to the same location
-        if Path(os.path.dirname(sound_file)) != self.resources:
+        if Path(os.path.dirname(sound_file)) != self.user_resources:
             new_sound_file = True
             shutil.copy(sound_file, dest)
         return dest, new_sound_file
@@ -1900,7 +1959,7 @@ class MainWindow(QMainWindow):
             # alarm_set_soundFILE
             if res == "alarmone":
 
-                #
+                # what variables do we have ???
 
                 set_sound = self.open_file_dialog(self.resources)
                 if set_sound:
@@ -1910,12 +1969,12 @@ class MainWindow(QMainWindow):
                         self.lastdir = Path(os.path.dirname(set_sound))
                         is_set_sound = True
 
-                        # copy the file to .\\Resources\\
+                        # copy the file to .\\self.pst_data\\Resources\\
                         dest, self.new_sound_file = self.copy_sound(set_sound)
 
                         # will send a signal if valid sound file and ok to save filename to .toml
                         # if its not a valid sound file and self.new_sound_file is true delete it as it was copied
-                        # to .\\Resources\\
+                        # to .\\self.pst_data\\Resources\\
                         self.ui.widget.change_alarm_sound(dest, is_set_sound)
                     else:
                         print(f"Not a valid sound file supported .wav .mp3 .ogg given: {ext}")
@@ -1923,6 +1982,8 @@ class MainWindow(QMainWindow):
             elif res == "defalarmone":
                 if self.alarm_set_soundFILE:
                     self.lastdir = None
+                    if os.path.isfile(self.alarm_set_soundFILE):
+                        removefile(self.alarm_set_soundFILE)
                     update_toml_values({'display': {'alarm_set_soundFILE': ""}}, self.toml_file)
 
                     self.alarm_set_soundFILE = None
@@ -1948,6 +2009,8 @@ class MainWindow(QMainWindow):
             elif res == "defalarmtwo":
                 if self.alarm_soundFILE:
                     self.lastdir = None
+                    if os.path.isfile(self.alarm_soundFILE):
+                        removefile(self.alarm_soundFILE)
                     update_toml_values({'display': {'alarm_soundFILE': ""}}, self.toml_file)
 
                     self.alarm_soundFILE = None
@@ -2195,12 +2258,11 @@ class MainWindow(QMainWindow):
     ''' Main search recentchangessearch.py'''
 
     # top search
-    def search(self, output, thetime, argf):
+    def search(self, output, thetime, srcDIR, argf):
         if not self.job_running():
             return
 
         method = ""
-        srcDIR = "noarguser"
 
         if output == "/tmp":
             argone = thetime
@@ -2230,7 +2292,12 @@ class MainWindow(QMainWindow):
         # s_path = os.path.join(self.lclhome, "recentchangessearch.py")
 
         args = [
-            'recentchangessearch.py',
+            'recentchangessearch.py'
+        ]
+        if srcDIR == '--SRC':
+            args += ["--"]
+            self.proc.src_root.connect(self.src_output)
+        args += [
             str(argone),
             str(thetime),
             str(self.usr),
@@ -2248,29 +2315,37 @@ class MainWindow(QMainWindow):
         ]
 
         if not self.is_pyinstall:
-            args = [sys.executable, self.app] + args
+            args = self.app + args  # [sys.executable, self.app]
 
         is_search = False  # True if powershell for script time
         self.proc.start_pyprocess(str(self.dispatch), args, dbtarget=self.dbtarget, user=self.usr, email=self.email, is_search=is_search, is_postop=postop, is_scanIDX=scanidx, parent=self)
 
     # fork
     # 5 Min, 5 Min Filtered, Search by time and . Filtered
+    # 5 Min Root, Root
     def tsearch(self, clicked_button, filtered=None):
 
         argf = ""
         thetime = "noarguser"
 
-        output = self.ui.combftimeout.currentText()  # /tmp or Downloads
-        if filtered:
-            argf = "filtered"
+        srcDIR = "noarguser"
 
-        if clicked_button == self.ui.stimebf or clicked_button == self.ui.stimeb:
+        output = self.ui.combftimeout.currentText()  # /tmp or Downloads
+
+        if clicked_button == self.ui.stimebf or clicked_button == self.ui.stimeb or clicked_button == self.ui.rootButton:
             thetime = self.ui.stime.value()
             if thetime == 0:
                 self.ui.hudt.appendPlainText("Time cant be 0.")
                 return
 
-        self.search(output, thetime, argf)
+        if clicked_button == self.ui.rootButton or clicked_button == self.ui.frootButton:
+            output = "/tmp"
+            srcDIR = "--SRC"
+
+        if filtered:
+            argf = "filtered"
+
+        self.search(output, thetime, srcDIR, argf)
 
     # fork
     def ntsearch(self):
@@ -2389,7 +2464,7 @@ class MainWindow(QMainWindow):
         # cmd = os.path.join(self.lclhome, "findfile.py")  # this example would be run python on findfile.py if not using polkit  # Note: "src",  # find script source if meipath ect. qt doesnt run as root and uses polkit helper\wrapper.
         # using polkit set_recent_helper
         if not self.is_pyinstall:
-            args = [sys.executable, self.app] + args
+            args = self.app + args  # [sys.executable, self.app]
         self.proc.start_pyprocess(str(self.dispatch), args, dbtarget=self.dbtarget, user=self.usr, email=self.email)
 
     # compress
@@ -2441,60 +2516,104 @@ class MainWindow(QMainWindow):
         if self.isexec:
             window_message(self, "there is a current job started.", "Execution")
             return
+        if not self.checksum:
+            return
 
-        def startup():
-            strup(
-                self.lclscripts, script, self.lclhome, self.home_dir, self.inotify_creation_file, CACHE_F, cdir, self.watchdog_pid_file,
-                lockfile, self.log_path, self.ll_level, self._time, escaped_user, self.moduleNAME, self.usrDIR, self.tempdir,
-                self.gnupg_home, self.supbrwLIST, debug_mode, self.checkMETHOD, platform
-            )
+        search_pattern = "watchdog_linux.py"  # , script
+        pid = process_by_target(search_pattern)
+        if pid:
+            self.ui.hudt.appendPlainText("init_recentchanges inotifywait was already running continuing")
+            return
+
+        self.ui.hudt.appendPlainText(f"Starting watchdog for {self.basedir}")
+
+        args = ["run", "watchdog", self.lclscripts, self.lclhome, self.usrDIR, self.home_dir, self.tempdir, self.gnupg_home, self._time, self.usr, self.moduleNAME, self.log_path, self.ll_level, self.checkMETHOD, *self.supbrwLIST]
+        args = args if self.is_pyinstall else self.app + args  # [sys.executable, self.app]
+        result = run_set_helper(self.dispatch, args, self.is_polkit)
+
+        if result.returncode == 0:
             if not self.xRC:
                 self.xRC = True
                 update_toml_values({'search': {'xRC': True}}, self.toml_file)
             self.ui.hudt.appendPlainText("watchdog started")
             return
-
-        debug_mode = False
-
-        platform = "linux"
-        escaped_user = re.escape(self.usr)
-
-        temp_base = Path("/tmp")
-        script = search_pattern = "watchdog_linux.py"
-        cdir = temp_base / "dbctimecache"
-        # inotify_creation_file = cdir / inotify_log_file
-        CACHE_F = cdir / "ctimecache"
-
-        # watchdog_pid_file = os.path.join(temp_base, 'inotify_watcher.pid')
-        lockfile = "/tmp/pblk.lock"
-
-        self.ui.hudt.appendPlainText(f"Starting watchdog for {self.basedir}")
-
-        os.makedirs(cdir, mode=0o700, exist_ok=True)
-
-        pid = process_by_target(search_pattern)
-        if pid:
-            fk_success = process_kill(pid, self.watchdog_pid_file)
-
-            if fk_success and not process_by_target(search_pattern):
-                return startup()
-            if fk_success:
-                logging.debug("init_recentchanges inotifywait was already running continuing")
-
-        else:
-            return startup()
         self.ui.hudt.appendPlainText("Failed to start watchdog")
+        # original load_watchdog
+        # def startup():
+        #     strup(
+        #         self.lclscripts, script, self.lclhome, self.home_dir, self.inotify_creation_file, CACHE_F, cdir, self.watchdog_pid_file,
+        #         lockfile, self.log_path, self.ll_level, self._time, escaped_user, self.moduleNAME, self.usrDIR, self.tempdir,
+        #         self.gnupg_home, self.supbrwLIST, debug_mode, self.checkMETHOD, platform
+        #     )
+        #     if not self.xRC:
+        #         self.xRC = True
+        #         update_toml_values({'search': {'xRC': True}}, self.toml_file)
+        #     self.ui.hudt.appendPlainText("watchdog started")
+        #     return
+
+        # debug_mode = False
+
+        # platform = "linux"
+        # escaped_user = re.escape(self.usr)
+
+        # temp_base = Path("/tmp")
+        # script = search_pattern = "watchdog_linux.py"
+        # cdir = temp_base / "dbctimecache"
+        # # inotify_creation_file = cdir / inotify_log_file
+        # CACHE_F = cdir / "ctimecache"
+
+        # # watchdog_pid_file = os.path.join(temp_base, 'inotify_watcher.pid')
+        # lockfile = "/tmp/pblk.lock"
+
+        # self.ui.hudt.appendPlainText(f"Starting watchdog for {self.basedir}")
+
+        # os.makedirs(cdir, mode=0o700, exist_ok=True)
+
+        # pid = process_by_target(search_pattern)
+        # if pid:
+        #     fk_success = process_kill(pid, self.watchdog_pid_file)
+
+        #     if fk_success and not process_by_target(search_pattern):
+        #         return startup()
+
+        #     elif fk_success:
+        #         logging.debug("init_recentchanges inotifywait was already running continuing")
+
+        # else:
+        #     return startup()
+        # self.ui.hudt.appendPlainText("Failed to start watchdog")
+        # end original load_watchdog
 
     def stop_watchdog(self):
         if self.isexec:
             window_message(self, "there is a current job started.", "Execution")
             return
+        res = False
         search_pattern = "watchdog_linux.py"
         pid = process_by_target(search_pattern)
         if pid:
-            fk_success = process_kill(pid, self.watchdog_pid_file)
-            if fk_success:
+
+            args = ["run", "kill", pid]
+            args = args if self.is_pyinstall else self.app + args  # [sys.executable, self.app]
+            result = run_set_helper(self.dispatch, args, self.is_polkit)
+
+            if result.returncode == 0:
+                if not process_by_target(search_pattern):
+                    res = True
+
+            if res:
                 self.ui.hudt.appendPlainText("watchdog stopped")
+            else:
+                self.ui.hudt.appendPlainText("Failed to stop watchdog")
+
+            # needs root
+            # from src.inotifyfunctions import process_kill
+            # fk_success = process_kill(pid, self.watchdog_pid_file)
+            # if fk_success:
+            #     self.ui.hudt.appendPlainText("watchdog stopped")
+            # else:
+            #     self.ui.hudt.appendPlainText("Failed to stop watchdog")
+
         if self.xRC:
             self.xRC = False
             update_toml_values({'search': {'xRC': False}}, self.toml_file)
@@ -2538,7 +2657,7 @@ class MainWindow(QMainWindow):
         ]
 
         if not self.is_pyinstall:
-            args = [sys.executable, self.app] + args
+            args = self.app + args  # [sys.executable, self.app]
         self.proc.start_pyprocess(str(self.dispatch), args, database=self.dbopt, dbtarget=self.dbtarget, user=self.usr, email=self.email, status_message="Set hardlinks")
 
     # Build IDX &
@@ -2601,7 +2720,7 @@ class MainWindow(QMainWindow):
             'True'
         ]
         if not self.is_pyinstall:
-            args = [sys.executable, self.app] + args
+            args = self.app + args  # [sys.executable, self.app]
         self.ui.dbmainlabel.setText("Scanning idx")
         self.proc.start_pyprocess(str(self.dispatch), args, database=self.dbopt, dbtarget=self.dbtarget, user=self.usr, email=self.email, status_message="Index scan")
 
@@ -2650,7 +2769,7 @@ class MainWindow(QMainWindow):
             'True'
         ]
         if not self.is_pyinstall:
-            args = [sys.executable, self.app] + args
+            args = self.app + args  # [sys.executable, self.app]
         self.proc.start_pyprocess(str(self.dispatch), args, database=self.dbopt, dbtarget=self.dbtarget, user=self.usr, email=self.email, status_message=stsmsg)
 
     # fork build button pg2
@@ -2714,7 +2833,7 @@ class MainWindow(QMainWindow):
         if drive != "/":
             update_dict({"drive_partuuid": uuid}, self.j_settings, idx_suffix)
 
-        drive_type = setup_drive_settings(drive, idx_suffix, None, None, user_json=self.sj, j_settings=self.j_settings, idx_drive=True)
+        drive_type = setup_drive_settings(drive, idx_suffix, None, None, self.uid, self.gid, user_json=self.sj, j_settings=self.j_settings, idx_drive=True)
         if drive_type is None:
             update_j_settings(None, self.j_settings, idx_suffix, self.sj)
             self.ui.hudt.appendPlainText(f"Unable to locate drive. quitting {drive}")
@@ -2842,7 +2961,7 @@ class MainWindow(QMainWindow):
             str(self.analytics)
         ]
         if not self.is_pyinstall:
-            args = [sys.executable, self.app] + args
+            args = self.app + args  # [sys.executable, self.app]
         self.proc.start_pyprocess(str(self.dispatch), args, database=self.dbopt, dbtarget=self.dbtarget, user=self.usr, email=self.email)
         #
         # End Main db task
@@ -2881,7 +3000,7 @@ class MainWindow(QMainWindow):
 
             tbl = [
                 t for t in tbl
-                if t not in {"extn", "analytics", "scans"}  # , # , "mime_types", "scan_entries"
+                if t not in {"extn", "analytics", "scans", "scan_entries", "searches", "prev_searches"}  # "mime_types"
             ]
             cd.addItems(tbl)
 
@@ -3350,7 +3469,7 @@ class MainWindow(QMainWindow):
         ]
 
         if not self.is_pyinstall:
-            args = [sys.executable, self.app] + args
+            args = self.app + args  # [sys.executable, self.app]
         self.proc.start_pyprocess(str(self.dispatch), args, database=self.dbopt, dbtarget=self.dbtarget, user=self.usr, email=self.email, status_message="Read benchmark")
 
         # needs to run in thread or process using above
@@ -3399,7 +3518,7 @@ class MainWindow(QMainWindow):
         self.start_trd(self.basedir)
         self.worker.status.connect(self.update_db_status)  # db label pg2
         self.worker.complete.connect(lambda code: self.reload_database_sn.emit(code, False, ("logs",)))  # db reload pg2
-        self.worker.set_cache(self.cachermPATTERNS)
+        self.worker.set_cache(self.cachermPATTERNS, self.filterhitRESET)
         self.run_general_task(self.worker.run_cacheclr, None)
 
     # fork clear IDX button
@@ -3649,18 +3768,24 @@ def start_main_window():
     # original_user = os.environ.get('SUDO_USER')
     # os.environ["XDG_RUNTIME_DIR"] = "/run/user/1000"
 
-    appdata_local = Path(sys.argv[0]).resolve().parent  # software install aka workdir # find_install()
+    # appdata_local = Path(sys.argv[0]).resolve().parent  # software install aka workdir # find_install()
+    appdata_local = find_install()
+    ch = "/mnt/live/memory/changes"
     # bundle_dir = Path(getattr(sys, "_MEIPASS", appdata_local))
-    toml_file, json_file, home_dir, xdg_config, xdg_runtime, xdg_state, usr, uid, gid = get_config(appdata_local, platform="Linux")
-
+    config, toml_file, json_file, home_dir, xdg_config, xdg_runtime, xdg_state, usr, uid, gid = get_config(appdata_local, platform="Linux")
+    if not config:
+        return 1
     log_dir = home_dir / ".local" / "state" / "recentchanges" / "logs"
+
+    if xdg_state:
+        log_dir = Path(xdg_state) / "recentchanges" / "logs"
+
     iconPATH = appdata_local / "Resources" / "48.png"
     flth = appdata_local / "flth.csv"
 
     pst_data = home_dir / ".local" / "share" / "recentchanges"
-    resources = appdata_local / "Resources"
-    # on linux could store alarm sounds in /home/{user}/.local/share/recentchanges but not necessary
-    # user_resources = pst_data / "Resources"
+    # resources = appdata_local / "Resources"  # 11/25/2026 changed from resources to user_resources in pst_data /home/{user}/.local/share/recentchanges
+    user_resources = pst_data / "Resources"
 
     dbtarget_frm = pst_data / "recent.gpg"
     cache_f_frm = pst_data / "ctimecache.gpg"
@@ -3670,24 +3795,16 @@ def start_main_window():
     cache_s = str(cache_s_frm)
     cache_s_str = str(cache_s_frm)  # used for reference
 
-    config = load_toml(toml_file)
-    if not config:
-        return 1
-
     email = config['backend']['email']
     email_name = config['backend']['name']
     downloads = user_path(config['compress']['downloads'], usr)
     zipPATH = config['compress']['zipPATH']
     dspEDITOR = config['display']['dspEDITOR']
     dspPATH_frm = config['display']['dspPATH']
-    dspPATH = ""
-    if dspEDITOR:  # user wants results output in text editor
-        dspEDITOR = multi_value(dspEDITOR)
-        dspEDITOR, dspPATH = resolve_editor(dspEDITOR, dspPATH_frm, toml_file)  # verify we have a working one
-        if not dspEDITOR:
-            return 1
+    dspEDITOR, dspPATH = resolve_editor(dspEDITOR, dspPATH_frm, toml_file)
+    if dspEDITOR is None:
+        return 1
     popPATH = config['display']['popPATH'].rstrip('/')
-
     alarm_soundFILE = config['display']['alarm_soundFILE']
     alarm_set_soundFILE = config['display']['alarm_set_soundFILE']
     cachermPATTERNS = config['backend']['cachermPATTERNS']
@@ -3696,7 +3813,14 @@ def start_main_window():
     ll_level = config['logs']['logLEVEL'].upper()
     root_log_file = config['logs']['rootLOG']
     log_file = config['logs']['userLOG'] if usr != "root" else root_log_file
+
     basedir = config['search']['drive']
+    # 12/05/2026
+    # has_changes = False
+    if basedir.rstrip('/') == ch:
+        basedir = '/'  # set it from /mnt/live/memory/changes to / so the app works
+        # has_changes = True
+
     driveTYPE_frm = config['search']['driveTYPE']
     proteuspaths = config['shield']['proteusPATH']
     nogo = user_path(config['shield']['nogo'], usr)
@@ -3711,13 +3835,11 @@ def start_main_window():
 
     # startup/initialize
 
-    sound_file_path = None
-    set_sound_file_path = None
-
+    sound_file_path = set_sound_file_path = None
     if alarm_soundFILE:
-        sound_file_path = os.path.join(resources, alarm_soundFILE)
+        sound_file_path = os.path.join(user_resources, alarm_soundFILE)  # changed from resources to user_resources in pst_data
     if alarm_set_soundFILE:
-        set_sound_file_path = os.path.join(resources, alarm_set_soundFILE)
+        set_sound_file_path = os.path.join(user_resources, alarm_set_soundFILE)
 
     # check ps paths have to be relative. check certain paths exist. check the config file for mismatches.
     if not check_config(proteuspaths, nogo, suppress_list) or not check_utility(zipPATH, downloads, popPATH, sound_file_path, set_sound_file_path):
@@ -3817,12 +3939,13 @@ def start_main_window():
                     QMessageBox.critical(None, "Error", f"{error_msg}. if having problems run recentchanges reset to clear .gpg files and keys")
                     return 1
 
-            # if drive is not "/" resolve partuuid. store info in json under suffix ie sda3
+            iqt = True
             j_settings = {}  # load it once. dump often to avoid desync but saves on unecessary reads
-
+            load_j_settings(basedir, appdata_local, json_file, j_settings, usr, uid, gid, iqt)
+            # if drive is not "/" resolve partuuid. store info in json under suffix ie sda3
             cache_s, systimeche, suffix, driveTYPE = setup_drive_cache(
                 basedir, appdata_local, dbopt, dbtarget, json_file, toml_file, cache_s_str,
-                driveTYPE_frm, usr, email, j_settings=j_settings, iqt=True
+                driveTYPE_frm, usr, uid, gid, email, j_settings, iqt=True
             )
             if not cache_s or not suffix or not j_settings:
                 return 1
@@ -3953,11 +4076,10 @@ def start_main_window():
             exit_code = 0
 
             window = MainWindow(
-                appdata_local, home_dir, xdg_config, xdg_runtime, xdg_state, pst_data, config, j_settings, toml_file, json_file, log_dir,
-                log_path, ll_level, driveTYPE, distro_name, dbopt, dbtarget, cache_s, cache_s_str, systimeche,
-                suffix, gpg_path, gnupg_home, dspEDITOR, dspPATH, popPATH, alarm_soundFILE,
-                alarm_set_soundFILE, downloads, email, usr, cachermPATTERNS, supbrwLIST,
-                uid, gid, tempdir
+                basedir, appdata_local, home_dir, xdg_config, xdg_runtime, xdg_state, pst_data, config, j_settings, toml_file, json_file, log_dir,
+                log_path, ll_level, driveTYPE, distro_name, dbopt, dbtarget, cache_s, cache_s_str, systimeche, suffix, gpg_path, gnupg_home,
+                dspEDITOR, dspPATH, popPATH, sound_file_path, set_sound_file_path, downloads, email, usr, cachermPATTERNS,
+                supbrwLIST, uid, gid, tempdir
             )
             window.setWindowIcon(QIcon(icon_path))
             window.show()
@@ -3993,4 +4115,5 @@ if __name__ == "__main__":
         # secure_onefile()
 
         dispatcher(sys.argv)
+
     sys.exit(start_main_window())
