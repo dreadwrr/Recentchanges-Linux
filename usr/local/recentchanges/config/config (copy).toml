@@ -34,8 +34,9 @@ rootLOG = "errs2.log"
 
 [search]
 
-# Focus drive for the app search and or sys profile. 
-                        # /
+# Focus drive for the app search and or sys profile.
+# for porteus /mnt/live/memory/changes can be used to shift the search target with paths being saved as /
+                        # / default
                         # /mnt/sdx
 drive = "/"
 
@@ -78,7 +79,7 @@ extension = [
 # run watchdog for one hour to look for new files in basedir. if automation fails it doesnt effect the results as the purpose is
 # to make file_creation_log and cache files over 1MB for ctimecache.gpg.
 # reduces process overhead as larger created files or downloads the results are already there
-xRC = false              # false - default. if false the files will still show up
+xRC = false        # false - default. if false the files will still show up
                          # true
 
 _time = 3600    # default xRC searches for 1 hour before closing. default is to clear file_creation_log
@@ -247,7 +248,7 @@ alarm_24hr = true
                                 # black
 alarmCOLOR = "green"
 
-# Place .mp3 or .wav in .\\Resources\\ and specify filename here
+# Place .mp3 or .wav in .local\\share\\recentchanges\\Resources\\ and specify filename here
                                 # "alarm.mp3"
 alarm_soundFILE = ""
 
@@ -255,7 +256,7 @@ alarm_soundFILE = ""
                                 # "alarmt.ogg"
 alarm_set_soundFILE = ""
 
-# Alarm sounds can be set from the custom button which copies the file to \\Resources\\ and sets the filename above accordingly
+# Alarm sounds can be set from the custom button which copies the file to .local\\share\\recentchanges\\Resources\\ and sets the filename above accordingly
 
 
 [diagnostics]

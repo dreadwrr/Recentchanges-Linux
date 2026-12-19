@@ -1,0 +1,96 @@
+# Filter modified date: 11/25/2026       SN:049BN6KZ01
+#
+#   Notes: has Nemesis 25.04 porteus 5.01 and 5.1 built in
+#
+#  [^/]+ match up to only one directory level example somepath/[^/]+/thisdir
+# /.*?/ non greedily match up to and including first directory found. ie somepath/.*?/thisdir
+# /home/{{user}} is replaced with /root if user is root
+# Example from below to combine but not done here for readability note regex
+# '/var/cache',
+# '/var/run',
+# can be combined as
+# '^/var/(cache|run)'
+
+
+_filter = [
+
+        # Base var exclusions
+        '/var/cache',
+        '/var/run',
+        '/var/tmp',
+        '/var/lib/NetworkManager',
+        '/var/lib/upower',
+        '/var/log',
+
+        # Additional exclusions
+        '/usr/share/mime',
+        '/home/{{user}}/\.config',
+        # '\.local/state
+
+        # Nemesis
+        '/home/{{user}}/\.Xauthority',
+        '/home/{{user}}/\.local/state/wireplumber',
+
+        # Porteus 5.01
+        '/usr/share/glib-2\.0/schemas',
+        '/usr/lib64/libXc',
+        '/usr/lib64/libudev',
+        '/var/db/sudo/lectured/1000',
+        '/home/{{user}}/\.config',
+        '/home/{{user}}/\.config/dolphinrc',
+        '/home/{{user}}/\.config/konsolerc',
+        '/home/{{user}}/\.config/featherpad/fp\.conf',
+        '/\.config/glib-2\.0/settings/keyfile',
+
+        '\.bash_history',
+        '\.cache',
+        '\.dbus',
+        '\.gvfs',
+        '\.gconf',
+        '\.gnupg',
+        '\.local/share',
+        '\.local/state',
+        '\.xsession',
+
+        # r'/root/\.Xauthority',
+        # r'/root/\.local/state/wireplumber',
+        # r'/root/\.auth',
+        # r'/root/\.config',
+        # r'/root/\.lesshst',
+        # r'/root/\.xauth',
+
+        # Firefox-specific exclusions
+        'release/cookies\.sqlite-wal',
+        'release/sessionstore-backups',
+        'release/aborted-session-ping',
+        'release/cache',
+        'release/datareporting',
+        'release/AlternateServices\.bin',
+
+        # Chromium exclusions (uncomment if needed)
+        # r'ungoogled'
+
+    ]
+
+
+# filter hits to reset on cache clear in ftlh.csv in app install. copy from filter items above
+_filterhitRESET = [
+    '/home/{{user}}/\.config',
+    '/home/{{user}}/\.Xauthority',
+    '/home/{{user}}/\.local/state/wireplumber',
+    '/root/\.Xauthority',
+    '/root/\.local/state/wireplumber',
+    '\.cache',
+    '\.gnupg',
+    '\.local/share'
+
+]
+
+# porteus subtitutes
+#'\.local/share',
+#'/root/xauth',
+#'/var/cache',
+#'/var/log',
+#'/var/run',
+#'/usr/share/mime',
+
