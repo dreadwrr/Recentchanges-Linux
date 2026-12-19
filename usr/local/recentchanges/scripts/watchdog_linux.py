@@ -29,7 +29,7 @@ from src.rntchangesfunctions import name_of
 from src.rntchangesfunctions import to_bool
 from src.rntchangesfunctions import removefile
 import src.watchdog_functions as wf
-# 08/21/2026
+# 12/12/2026
 # This watchdog script was made from an inotify script that was a result of needing to watch basedir for created files that
 # could have preserved metadata and may not show in regular searches. As well as cache files over 1 MB for the 
 # ctimecache.gpg.
@@ -99,16 +99,20 @@ class CreatedHandler(FileSystemEventHandler):
 
         self.webb = suppress_list(escaped_user, supbrwLIST)  # regexes
 
-        # eg os.path.join(localappdata, f"{moduleNAME}_MDY_*") folders that get files moved some time after this script is started by qt main app
+        # eg os.path.join(localappdata, f"{moduleNAME}_MDY_*") folders that used to get files moved some time after this script is started by qt main app
         # eg /tmp/rntfiles_MDY_07-05-26-TIME_20_30_40/rntfilesxSystemDiffFromLastSearch5.txt
+        # pattern = f"{moduleNAME}_MDY_[^/]*/{moduleNAME}x.+$"
+        # self.webb.append(pattern)
 
-        pattern = f"{moduleNAME}_MDY_[^/]*/{moduleNAME}x.+$"
-        self.webb.append(pattern)
-
+        # before sqlcipher when database was in a gpg
         # eg the db is extracted to /tmp/*/dbopt.db
-        dbopt = name_of(dbtarget, '.db')
-        pattern = rf"^/tmp/[^/]+/{dbopt}$"
-        self.webb.append(pattern)
+        # dbopt = name_of(dbtarget, '.db')
+        # pattern = rf"^/tmp/[^/]+/{dbopt}$"
+        # self.webb.append(pattern)
+
+        if base != "/":
+            self.webb.append(r".*/\.wh\.([^/]*)$")
+
 
         # add other regexes
 
@@ -251,7 +255,7 @@ class CreatedHandler(FileSystemEventHandler):
                         else:
                             emit_log("DEBUG", f"timed out waiting for stable size, proceeding anyway (checksum will self-guard): {path}", log_q, logger=self.logger)
 
-                res = wf.get_specs(action, entry, path, self.output_file, self.CACHE_F, self.cdir, self.lockfile, self.algo, self.created_seen, log_q, self.logger)
+                res = wf.get_specs(action, entry, path, path_rel, self.output_file, self.CACHE_F, self.cdir, self.lockfile, self.algo, self.created_seen, log_q, self.logger)
                 if res:
                     emit_log("ERROR", f"Unknown status: {res} returned for file: {path}", log_q, logger=self.logger)
 
@@ -308,7 +312,8 @@ class CreatedHandler(FileSystemEventHandler):
             overflow = created_len // 2
             oldest = list(self.created_seen.keys())[:overflow]
             for path in oldest:
-                del self.created_seen[path]
+
+                self.created_seen.pop(path, None)  # del self.created_seen[path]
 
 class WatchdogService:
     def __init__(self, base, output_file, CACHE_F, cdir, lockfile, algo, moduleNAME, debug_file, exclDIRS, inclusions, supbrwLIST, logger):
