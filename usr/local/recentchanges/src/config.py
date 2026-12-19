@@ -1,4 +1,6 @@
 import json
+import os
+import shutil
 import tomlkit
 from pathlib import Path
 
@@ -18,17 +20,23 @@ from pathlib import Path
 
 
 def load_toml(conf_path):  # tomlkit
-    conf_path = Path(conf_path)
-    if not conf_path.is_file():
-        print("Unable to find config file:", conf_path)
-        return None
-    text = conf_path.read_text(encoding="utf-8")
+    # formely used path object
+    # conf_path = Path(conf_path)
+    # if not conf_path.is_file():
+    #     print("Unable to find config file:", conf_path)
+    #     return None
+    # text = conf_path.read_text(encoding="utf-8")
+    # config = tomlkit.parse(text)
     try:
-        config = tomlkit.parse(text)
+        with open(conf_path, "r", encoding="utf-8") as f:
+            config = tomlkit.parse(f.read())
+        return config
+    except FileNotFoundError:
+        # print("Unable to find config file:", conf_path)
+        return False
     except Exception as e:
         print(f"Failed to parse TOML: {e}")
         return None
-    return config
 
 
 # from qt memory
@@ -82,6 +90,38 @@ def update_toml_setting(keyName, settingName, newValue, filePath):
 
 
 # json mem
+def load_j_settings(basedir, appdata_local, json_file, j_settings, user, uid, gid, iqt):
+    '''
+        qt gui and command line initial load json
+        this avoids loading json unnecessarily for commandline if basedir is "/" which is what it would be set to most of the time '''
+    def copy_default():
+        json_copy = "usrprofile (copy).json"
+        default_json = appdata_local / "config" / json_copy
+        if default_json.is_file():
+            shutil.copy(default_json, json_file)
+            jdata = get_json_settings(None, None, json_file)
+            if jdata is False:
+                jdata = {}
+            if user != "root" and json_file.is_file():
+                os.chown(json_file, uid, gid)
+            j_settings.update(jdata)
+        else:
+            # config_local = default_json.parent
+            # raise FileNotFoundError(f"Unable to find usrprofile.json in {config_local}")
+            print("No default usrprofile json found at", default_json)
+
+    def load_file():
+        jdata = get_json_settings(None, None, json_file)
+        if jdata is False:
+            copy_default()
+        else:
+            j_settings.update(jdata)
+
+    # qt or command line
+    if iqt or basedir != "/":
+        load_file()
+
+
 def update_dict(updates, data, drive=None):
     if drive:  # Drive-info
         if updates is None:
@@ -141,12 +181,14 @@ def set_json_settings(updates=None, drive=None, filepath="usrprofile.json"):
 
 def get_json_settings(keys=None, drive=None, filepath="usrprofile.json"):
     ''' load json '''
-    path = Path(filepath)
-    if not path.is_file():
-        return {} if keys is None else {k: None for k in keys}
+    # path = Path(filepath)
+    # if not path.is_file():
+    #     return {} if keys is None else {k: None for k in keys}
 
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(filepath.read_text())
+    except FileNotFoundError:
+        return False
     except json.JSONDecodeError:
         return {} if keys is None else {k: None for k in keys}
 

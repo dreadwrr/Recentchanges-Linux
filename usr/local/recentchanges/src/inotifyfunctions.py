@@ -1,7 +1,9 @@
+import base64
 import logging
 import os
 import psutil
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -18,17 +20,17 @@ from datetime import datetime
 from pathlib import Path
 from .fsearchfunctions import upt_cache
 from .pyfunctions import ap_decode
-from .pyfunctions import epoch_to_date
 from .pyfunctions import escf_py
 from .pyfunctions import fmt
 from .pyfunctions import parse_datetime
 from .qtfunctions import return_terminal
+from .pyfunctions import unescf_py
 from .rntchangesfunctions import removefile
-# 09/15/2026
+# 12/18/2026
 
 # Globals
 QUOTED_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
-
+CSZE = 1024 * 1024  # 1MB save to cache created files
 # xRC functions
 
 
@@ -129,19 +131,31 @@ def strup(script_dir, script, appdata_local, home_dir, inotify_creation_file, CA
     def build_terminal_cmd(terminal, cmd):
         """ wrapper function for debug below working off of return_terminal
             so linux can have a debug terminal """
-        if os.path.basename(terminal) == "gnome-terminal":
-            return [terminal, "--"] + cmd
-        return [terminal, "-e"] + cmd
+        # if os.path.basename(terminal) == "gnome-terminal":
+        #     return [terminal, "--"] + cmd
+        # return [terminal, "-e"] + shell_cmd
 
+        # more compatible across terminals?
+        command = shlex.join(cmd)
+        shell_command = f"bash -c {shlex.quote(command)}"
+        return [terminal, "-e", shell_command]
+
+    args = []
+
+    app_image = os.environ.get("APPIMAGE")
+
+    dispatch = sys.executable
     app = str(appdata_local / "main.py")
 
-    script_path = os.path.join(script_dir, script)
-
     is_pyinstall = False
-    dispatch = sys.executable
-    if getattr(sys, "frozen", False) or "__compiled__" in globals():
+
+    if app_image:
+        app = app_image
+    elif getattr(sys, "frozen", False) or "__compiled__" in globals():
         is_pyinstall = True
         dispatch = Path(sys.argv[0]).resolve()
+
+    script_path = os.path.join(script_dir, script)
 
     args = [
         script,
@@ -167,7 +181,11 @@ def strup(script_dir, script, appdata_local, home_dir, inotify_creation_file, CA
     ]
 
     if not is_pyinstall:
-        args = ["-u", app] + args
+        # if not app_image:
+        #     args = ["-u", app] + args
+        # else:
+        #     args = [app] + args
+        args = [app] + args
 
     try:
         script_dir = os.path.dirname(script_path)
@@ -189,12 +207,26 @@ def strup(script_dir, script, appdata_local, home_dir, inotify_creation_file, CA
                 if terminal:
                     cmd = build_terminal_cmd(terminal, cmd)
 
-        subprocess.Popen(cmd, **kwargs)
+        # print(cmd)
+
+        if debug_mode:
+            subprocess.Popen(cmd, **kwargs)
+
+        # so qt doesnt hang
+        else:
+            subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                **kwargs
+            )
 
         logger.debug("strup completed successfully")
+        return True
     except Exception as e:
         print("xRC unable to start watchdog logged to", log_file)
         logger.error(f"strup General exception unable to start inotify wait: {e} {type(e).__name__}", exc_info=True)
+        return False
 
 
 def to_float_or_not(value, field, line, logger):
@@ -229,10 +261,10 @@ def parse_line(line):
         return None
     raw_filepath = quoted_match.group(1)
 
-    # filepath = ap_decode(raw_filepath)  # from bash / bash python
     filepath = raw_filepath  # escaped but decoded in parselog
 
-    line_without_file = line.replace(quoted_match.group(0), '').strip()  # Remove quoted path
+    # Remove quoted path
+    line_without_file = line.replace(quoted_match.group(0), '').strip()
     other_fields = line_without_file.split()
 
     if len(other_fields) < 7:
@@ -259,6 +291,18 @@ def parse_line(line):
     rest = other_fields[7:]
 
     return [timestamp1, filepath, timestamp2, inode, timestamp3] + rest
+
+
+def decode_link(filename, sym, target):
+    if sym == 'y' and target:
+        try:
+            target = base64.b64decode(target).decode("utf-8")
+            return unescf_py(target)
+        except ValueError:
+            print("couldnt decode. invalid base64 symlink target:", target, "for symlink", filename)
+        except OSError:
+            print("skipped error resolving symlink target, file:", filename)
+    return None
 
 
 def parselog(file, checksum, logger):
@@ -307,14 +351,15 @@ def parselog(file, checksum, logger):
             lastmodified = None if not timestamp1 or not timestamp2 else f"{timestamp1} {timestamp2}"
             hardlink = None if n <= 16 or inputln[16] in ("", "None") else inputln[16]
             us = None if n <= 17 or inputln[17] in ("", "None") else inputln[17]
+            hashed = None if n <= 18 or inputln[18] in ("", "None") else inputln[18]
 
-            target = None
-            if sym == 'y':
-                try:
-                    target = os.readlink(filename)
-                except OSError:
-                    logger.error("skipped error resolving symlink target, file: %s", filename)
-                    continue
+            # target = None
+            # if sym == 'y':
+            #     try:
+            #         target = os.readlink(filename)
+            #     except OSError:
+            #         logger.error("skipped error resolving symlink target, file: %s", filename)
+            #         continue
 
             inode = to_int_or_not(ino, "inode", line, logger)
             entropy = to_float_or_not(entropy, "entropy", line, logger) if checksum else entropy
@@ -327,10 +372,14 @@ def parselog(file, checksum, logger):
                 timestamp1 = entropy
                 timestamp2 = mime
                 lastmodified = None if not timestamp1 or not timestamp2 else f"{timestamp1} {timestamp2}"
-                usec = sze
-                hardlink_count = sym
+                hardlink = sze
+                usec = to_int_or_not(sym, "sym", line)
+                hashed = onr
                 checks = entropy = mime = filesize = sym = onr = gpp = None
 
+            hardlink_count = to_int_or_not(hardlink, "hardlink_count", line, logger) if checksum else hardlink
+            target = hashed
+            target = decode_link(filename, sym, target)
             results.append((timestamp, filename, changetime, inode, accesstime, checks, entropy, mime, filesize, sym, onr, gpp, pmr, cam, target, lastmodified, hardlink_count, usec, escf_path))
 
         except Exception as e:
@@ -341,7 +390,7 @@ def parselog(file, checksum, logger):
 
 
 # ctimecache
-def rotate_cache(cfr, cache_f, logger):
+def rotate_cache(cfr, tout_start_dt, cache_f, logger):
     ''' move the cache info ctimecache from watchdog to ctimecache.gpg used by this app recentchanges. '''
     created = {}
     if cache_f.is_file():
@@ -350,6 +399,7 @@ def rotate_cache(cfr, cache_f, logger):
             logger.debug("init_recentchanges old cachefile already existed %s", rotated)
             removefile(rotated)
         os.rename(cache_f, rotated)
+        # tout_start = tout_start_dt.strftime(fmt)
         with rotated.open("r") as f:
             for line in f:
                 line = line.rstrip("\n")
@@ -357,8 +407,7 @@ def rotate_cache(cfr, cache_f, logger):
                     logger.debug("Skipping possibly empty line from cache file: %s", line)
                     continue
                 try:
-                    metadata, checksum, entropy, mime, filepath = line.split("\t", maxsplit=4)
-                    filepath = filepath.strip()
+                    metadata, checksum, entropy, mime, time_stamp, filepath = line.split("\t", maxsplit=5)
                     if not filepath:
                         logger.debug("Skipping malformed line in cache file with empty filepath: %s", line)
                         continue
@@ -375,24 +424,27 @@ def rotate_cache(cfr, cache_f, logger):
                     print(f"Skipping malformed metadata in cache file: {metadata}")
                     logger.error("Failed to parse metadata in cache file line: %s", line)
                     continue
+                # from pyfunctions import epoch_to_date
+                # time_stamp_frm = epoch_to_date(mtime_epoch / 1_000_000)
+                # if time_stamp_frm:
+                #     time_stamp = time_stamp_frm.replace(microsecond=0)
+                if size > CSZE:
 
-                time_stamp_frm = epoch_to_date(mtime_epoch / 1_000_000)
-                if time_stamp_frm:
-                    time_stamp = time_stamp_frm.replace(microsecond=0)
-                    logger.debug("Inserting %s %s %s %s %s", checksum, size, time_stamp, mtime_epoch, filepath)
+                    logger.debug("Inserting %s %s %s %s %s %s %s", checksum, entropy, mime, size, time_stamp, mtime_epoch, filepath)
                     upt_cache(cfr, checksum, entropy, mime, size, time_stamp, mtime_epoch, filepath)
 
-                    cache_data = {
-                        'inode': inode,
-                        'checksum': checksum,
-                        'entropy': entropy,
-                        'mime': mime
-                    }
+                # if time_stamp >= tout_start:
+                cache_data = {
+                    'inode': inode,
+                    'checksum': checksum,
+                    'entropy': entropy,
+                    'mime': mime
+                }
+                created[filepath] = cache_data
 
-                    created[filepath] = cache_data
-                else:
-                    print("xRC invalid time_stamp or format detected in cache file.")
-                    logger.debug("xRC Invalid timestamp in cache file line: %s", line)
+                # else:
+                #     print("xRC invalid time_stamp or format detected in cache file.")
+                #     logger.debug("xRC Invalid timestamp in cache file line: %s", line)
         removefile(rotated)
     return created
 
@@ -418,6 +470,39 @@ def parse_tout(log_file, checksum, logger):
 
     removefile(rotated)
     return all_files
+
+
+# parse after the search
+# with inotify_creation_file.open("r") as f:
+#     inotify_creation_files = f.readlines()
+# tout_range = tout_start_dt.strftime(fmt)
+# for line in f:
+#     parts = line.rstrip('\n').split(maxsplit=11)
+#     if len(parts) < 12:
+#         continue
+#     timestamp = f"{parts[0]} {parts[1]}"
+
+#     if timestamp >= tout_range:
+#         filepath = parts[2]
+
+#         if filepath not in created:
+#             # date2 = parts[3]
+#             #  time2 = parts[4]
+#             inode = parts[5]
+#             # date3 = parts[6]
+#             # time3 = parts[7]
+#             checksum = parts[8]
+#             entropy = parts[9]
+#             mime = parts[10]
+
+#             cache_data = {
+#                 'inode': inode,
+#                 'checksum': checksum,
+#                 'entropy': entropy,
+#                 'mime': mime
+#             }
+#             created[filepath] = cache_data
+# end file_creation_log.txt
 
 
 def time_extract(line, tout_file, logger):
@@ -498,7 +583,9 @@ def trim_tout(log_file, time_back=6, trim_to=9, min_span_hours=0, logger=logging
     return False
 
 
-def init_recentchanges(script_dir, appdata_local, usrDIR, home_dir, temp_dir, gnupg_home, cfr, xRC, _time, checksum, user, moduleNAME, log_file, ll_level, supbrwLIST, algo='md5', platform="Linux"):
+def init_recentchanges(script_dir, appdata_local, usrDIR, home_dir, temp_dir, gnupg_home, cfr, tout_start_dt, xRC, _time, checksum, user, moduleNAME, log_file, ll_level, supbrwLIST, algo='md5', platform="Linux"):
+
+    res = False
 
     debug_mode = False  # open debug console if using qt
     inotify_log_file = "file_creation_log.txt"
@@ -560,14 +647,15 @@ def init_recentchanges(script_dir, appdata_local, usrDIR, home_dir, temp_dir, gn
 
                     os.makedirs(cdir, mode=0o700, exist_ok=True)
 
-                    created = rotate_cache(cfr, CACHE_F, logger)
+                    if cfr is not None:
+                        created = rotate_cache(cfr, tout_start_dt, CACHE_F, logger)
 
                     # if os.path.isfile(inotify_creation_file):
                     #   all_files = parse_tout(inotify_creation_file, checksum, logger)
                     # open(inotify_creation_file, 'w').close()
 
                     if fk_success and not process_by_target(search_pattern):
-                        strup(
+                        res = strup(
                             script_dir, script, appdata_local, home_dir, inotify_creation_file, CACHE_F, cdir, watchdog_pid_file, lockfile,
                             log_file, ll_level, _time, user, moduleNAME, usrDIR, temp_dir, gnupg_home, supbrwLIST, debug_mode, algo,
                             platform, logger
@@ -584,10 +672,10 @@ def init_recentchanges(script_dir, appdata_local, usrDIR, home_dir, temp_dir, gn
 
                 if checksum and xRC:
 
-                    created = rotate_cache(cfr, CACHE_F, logger)
+                    created = rotate_cache(cfr, tout_start_dt, CACHE_F, logger)
 
                     if fk_success and not process_by_target(search_pattern):
-                        strup(
+                        res = strup(
                             script_dir, script, appdata_local, home_dir, inotify_creation_file, CACHE_F, cdir, watchdog_pid_file, lockfile,
                             log_file, ll_level, _time, user, moduleNAME, usrDIR, temp_dir, gnupg_home, supbrwLIST, debug_mode, algo,
                             platform, logger
@@ -600,9 +688,10 @@ def init_recentchanges(script_dir, appdata_local, usrDIR, home_dir, temp_dir, gn
 
         # first start
         elif checksum and xRC:
+
             if platform == "linux":
                 os.makedirs(cdir, mode=0o700, exist_ok=True)
-            strup(
+            res = strup(
                 script_dir, script, appdata_local, home_dir, inotify_creation_file, CACHE_F, cdir, watchdog_pid_file, lockfile,
                 log_file, ll_level, _time, user, moduleNAME, usrDIR, temp_dir, gnupg_home, supbrwLIST, debug_mode, algo,
                 platform, logger
@@ -610,8 +699,8 @@ def init_recentchanges(script_dir, appdata_local, usrDIR, home_dir, temp_dir, gn
 
     except Exception as e:
         logger.error(f"Error in xRC error: {e} {type(e).__name__}", exc_info=True)
-
-    return created
+        res = False
+    return res, created
 # end xRC funct
 
 # Notes: file locking linux

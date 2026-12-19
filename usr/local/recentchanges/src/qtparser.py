@@ -1,10 +1,10 @@
-
 #!/usr/bin/env python3
 # flake8: noqa: E402
 import sys
 from src.dirwalker import main_entry as dirwalker_main
 from src.dirwalkersrg import set_hardlinks
 from src.findfile import main_entry as findfile_main
+from src.inotify import start_watchdog
 from src.gpgkeymanagement import import_key
 from src.qtdrivefunctions import perform_read_test
 from src.qtfunctions import load_file_manager
@@ -16,7 +16,7 @@ from src.recentchangessearchparser import build_subparser
 from src.rntchanges import main as rntchanges_main
 from src.rntchangesfunctions import display
 from scripts.watchdog_linux import main as watchdog_main
-# 08/21/2026
+# 12/18/2026
 
 
 def dispatch_internal(argv):
@@ -24,9 +24,9 @@ def dispatch_internal(argv):
     if arglen >= 3:
         script = argv[1].lower()
         args = argv[2:]
-        cmd = args[0]   
+        cmd = args[0]
 
-        if arglen > 4:
+        if arglen > 6:
 
             DISPATCH_MAP = {
                 "dirwalker.py": {
@@ -66,20 +66,22 @@ def dispatch_internal(argv):
                 sys.exit(dirwalker_main(args))
 
             elif entry:
-
                 if script == "recentchangessearch.py":
                     recent_args = build_subparser(script)
                     sys.exit(entry(*recent_args))
                 elif script == "findfile.py":
                     sys.exit(entry(args))
                 elif script == "import":
-                    return entry(args)
+                    sys.exit(entry(args))  # return(entry(args))
                 elif script == "watchdog_linux.py":
                     sys.exit(entry(*args[1:]))
 
-            elif script == "run":
+        if script == "run":
+            if arglen >= 4:
                 if cmd == "benchmark":
                     sys.exit(perform_read_test(*args[1:]))
+                elif cmd == "watchdog":
+                    sys.exit(start_watchdog(*args[1:]))
                 elif cmd == "hardlinks":
                     sys.exit(set_hardlinks(*args[1:]))
                 elif cmd == "filemanager":
@@ -92,5 +94,10 @@ def dispatch_internal(argv):
                     sys.exit(display(*args[1:], True))
                 elif cmd == "setclock":
                     sys.exit(set_clock(*args[1:]))
-
+                
+            print("invalid run command", cmd)
+            sys.exit(1)
+    # with open("/home/guest/parser", "w") as f:
+    #     f.write("bp")
     sys.exit(rntchanges_main(argv))
+

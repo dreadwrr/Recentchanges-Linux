@@ -88,37 +88,41 @@ class cprint:
     RESET = "\033[0m"
 
     @staticmethod
-    def colorize(color, msg, fp=None):
+    def colorize(color, *args, fp=None, **kwargs):
         """Return ANSI string; print to stdout if fp is None."""
-        text = f"{color}{msg}{cprint.RESET}"
+        text = f"{color}{kwargs.get('sep', ' ').join(map(str, args))}{cprint.RESET}"
         if fp is None:
-            print(text)  # default: print to console
+            print(text, **kwargs)  # default: print to console
         else:
             return text  # just return string, don’t print
 
     @staticmethod
-    def cyan(msg, fp=None): return cprint.colorize(cprint.CYAN, msg, fp)
+    def cyan(*args, **kwargs): return cprint.colorize(cprint.CYAN, *args, **kwargs)
     @staticmethod
-    def red(msg, fp=None): return cprint.colorize(cprint.RED, msg, fp)
+    def red(*args, **kwargs): return cprint.colorize(cprint.RED, *args, **kwargs)
     @staticmethod
-    def green(msg, fp=None): return cprint.colorize(cprint.GREEN, msg, fp)
+    def green(*args, **kwargs): return cprint.colorize(cprint.GREEN, *args, **kwargs)
     @staticmethod
-    def blue(msg, fp=None): return cprint.colorize(cprint.BLUE, msg, fp)
+    def blue(*args, **kwargs): return cprint.colorize(cprint.BLUE, *args, **kwargs)
     @staticmethod
-    def yellow(msg, fp=None): return cprint.colorize(cprint.YELLOW, msg, fp)
+    def yellow(*args, **kwargs): return cprint.colorize(cprint.YELLOW, *args, **kwargs)
     @staticmethod
-    def magenta(msg, fp=None): return cprint.colorize(cprint.MAGENTA, msg, fp)
+    def magenta(*args, **kwargs): return cprint.colorize(cprint.MAGENTA, *args, **kwargs)
     @staticmethod
-    def white(msg, fp=None): return cprint.colorize(cprint.WHITE, msg, fp)
+    def white(*args, **kwargs): return cprint.colorize(cprint.WHITE, *args, **kwargs)
     @staticmethod
-    def reset(msg, fp=None): return cprint.colorize(cprint.RESET, msg, fp)
+    def reset(*args, **kwargs): return cprint.colorize(cprint.RESET, *args, **kwargs)
 
     @staticmethod
-    def plain(msg, fp=None):
+    def plain(*args, fp=None, **kwargs):
         if fp is None:
-            print(msg)  # default: print to console
+            print(*args, **kwargs)  # default: print to console
         else:
-            return msg  # just return string without printing
+            # buffer = io.StringIO()
+            # print(*args, file=buffer, **kwargs)
+            # return buffer.getvalue()
+            text = kwargs.get('sep', ' ').join(map(str, args))
+            return text  # just return string without printing
 
 
 def epoch_to_str(epoch, fmt="%Y-%m-%d %H:%M:%S"):
@@ -148,8 +152,63 @@ def parse_datetime(value, fmt="%Y-%m-%d %H:%M:%S"):
 
 
 # encoding
+# 01/09/2025 11/11/2026
+
+
+# used for txt output so doesnt break on newlines
+def escf_py(filename):
+    filename = filename.replace('\\', '\\ap5c')
+    filename = filename.replace('\n', '\\ap0A')
+    filename = filename.replace('\r', '\\ap0D')
+    # # filename = filename.replace('\t', '\\ap09')
+    # # filename = filename.replace('$', '\\ap24')
+    # # filename = filename.replace('"', '\\ap22')
+    return filename
+
+
+# not used here
+def unescf_py(s):
+    s = s.replace('\\ap0A', '\n')
+    s = s.replace('\\ap0D', '\r')
+    # s = s.replace('\\ap09', '\t')
+    # s = s.replace('\\ap24', '$')
+    # s = s.replace('\\ap22', '"')
+    s = s.replace('\\ap5c', '\\')
+    return s
+
+
+def escf_to_ap(filename):
+    filename = filename.replace('\t', '\\ap09')
+    filename = filename.replace('"', '\\ap22')
+    # filename = filename.replace('$', '\\ap24')
+    filename = filename.replace(' ', '\\ap20')
+    return filename
+
+
+def ap_to_escf(s):
+    s = s.replace('\\ap09', '\t')
+    s = s.replace('\\ap22', '"')
+    # s = s.replace('\\ap24', '$')
+    s = s.replace('\\ap20', ' ')
+    return s
+
+
+# used in bash to allow for parsing in bash ha and arrives in  this format.
+def ap_encode(filename):
+    filename = filename.replace('\\', '\\ap5c')
+    filename = filename.replace('\n', '\\ap0A')
+    filename = filename.replace('\r', '\\ap0D')
+    filename = filename.replace('\t', '\\ap09')
+    filename = filename.replace('"', '\\ap22')
+    # filename = filename.replace('$', '\\ap24')
+    filename = filename.replace(' ', '\\ap20')
+    return filename
+
+
+# 12/22/2025 used to decode bash input. default used during parsing
 def ap_decode(s):
     s = s.replace('\\ap0A', '\n')
+    s = s.replace('\\ap0D', '\r')
     s = s.replace('\\ap09', '\t')
     s = s.replace('\\ap22', '"')
     # s = s.replace('\\ap24', '$')
@@ -158,32 +217,17 @@ def ap_decode(s):
     return s
 
 
-def ap_encode(s):
-    s = s.replace('\\', '\\ap5c')
-    s = s.replace('\n', '\\ap0A')
-    s = s.replace('"', '\\ap22')
-    s = s.replace('\t', '\\ap09')
-    # s = s.replace('\\ap24', '$')
-    s = s.replace(' ', '\\ap20')
+# not used. final file output same as above but leaves newlines and carriage returns escaped for text file output
+def ap_filedecode(s):
+    s = s.replace('\\ap09', '\t')
+    s = s.replace('\\ap22', '"')
+    s = s.replace('\\ap20', ' ')
+    # s = s.replace('\\ap0A', '\\n')
+    # s = s.replace('\\ap0D', '\\r')
+    # s = s.replace('\\ap5c', '\\')
     return s
 
 
-def escf_py(filename):
-    filename = filename.replace('\\', '\\ap5c')
-    filename = filename.replace('\n', '\\\\n')
-    # filename = filename.replace('"', '\\"')
-    # filename = filename.replace('\t', '\\t')
-    # filename = filename.replace('$', '\\$')
-    return filename
-
-
-def unescf_py(s):
-    s = s.replace('\\\\n', '\n')
-    # s = s.replace('\\"', '"')
-    # s = s.replace('\\t', '\t')
-    # s = s.replace('\\$', '$')
-    s = s.replace('\\ap5c', '\\')
-    return s
 # end encoding
 
 
@@ -193,6 +237,13 @@ def is_integer(value):
         return True
     except (ValueError, TypeError):
         return False
+
+
+def to_int(value):
+    try:
+        return int(value)
+    except (ValueError, TypeError):
+        return None
 
 
 def is_valid_datetime(value, fmt):
@@ -240,12 +291,6 @@ def sys_record_flds(record, sys_records, prev_count):
         prev_count + 1,  # count
         record[17]  # mtime_us
     ))
-
-
-def insert_sys_entry(entry, record, recent_sys, sys_records):
-
-    prev_count = recent_sys[-1]
-    sys_record_flds(record, sys_records, prev_count)
 
 
 def convert_mime_to_int(xdata: tuple, mime_hashmap: dict, id_to_mime: dict, next_mime_id: int = None, new_mime_rows: list | None = None, ) -> tuple[list, list, int]:

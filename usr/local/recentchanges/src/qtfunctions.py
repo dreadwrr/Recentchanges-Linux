@@ -26,7 +26,27 @@ from .pysql import clear_conn
 from .pysql import create_conn
 from .rntchangesfunctions import to_bool
 from .rntchangesfunctions import porteus_linux_check
-# 10/24/2026
+# 12/03/2026
+
+
+# load_file_manager
+FILE_MANAGERS = [
+    "nautilus",  # GNOME
+    "dolphin",   # KDE
+    "thunar",    # XFCE
+    "nemo",      # Cinnamon Budgie
+    "pcmanfm",   # LXDE/LXQt
+    "caja",      # MATE
+    "xdg-open",  # Generic Linux fallback
+]
+
+# return_terminal
+TERMINALS = [
+    "x-terminal-emulator", "mate-terminal", "gnome-terminal", "terminator", "xfce4-terminal", "urxvt", "rxvt",
+    "termit", "Eterm", "aterm", "uxterm", "xterm", "roxterm", "termite", "lxterminal", "terminology", "st",
+    "qterminal", "lilyterm", "tilix", "terminix", "konsole", "kitty", "guake", "tilda", "alacritty", "hyper", "wezterm",
+    "rio",
+]
 
 
 def polkit_check(action_id="org.freedesktop.set_recent_helper"):
@@ -478,34 +498,37 @@ def available_fonts(hudt):
         hudt.appendPlainText(f)
 
 
-def get_help(lclscripts, resources, hudt):
-    def show_help():
-        with open(fp_, 'r') as f:
-            for line in f:
+# def get_help(lclscripts, resources, hudt):
+#     def show_help():
+#         with open(fp_, 'r') as f:
+#             for line in f:
 
-                if line.startswith("#"):
-                    continue
-                # line = line.replace("\\t", "\t")
-                hudt.appendPlainText(line.rstrip("\n"))
-    hudt.clear()
-    script = "versionquery"
-    # fp_ = lclscripts / script
-    # cmd = [str(fp_), "-h"]
-    return_code = 1
-    # try:
-    #     result = subprocess.run(cmd, capture_output=True, text=True, check=True)
-    #     print("result", result)
-    #     for r in result.stdout.splitlines():
-    #         hudt.appendPlainText(r)
-    #     print(f'Bash script failed {fp_}. error code: {result.returncode}')
-    # except subprocess.CalledProcessError as e:
-    #     return_code = e.returncode
-    # except Exception:
-    #     hudt.appendPlainText("Error in get_help function")
-    #     return
-    if return_code != 0:
-        fp_ = resources / script
-        show_help()
+#                 if line.startswith("#"):
+#                     continue
+#                 # # line = line.replace("\\t", "\t")
+#                 hudt.appendPlainText(line.rstrip("\n"))
+#     hudt.clear()
+#     script = "rntchangesfunctions"
+#     # # fp_ = lclscripts / script
+#     # # cmd = [str(fp_), "-h"]
+
+#     # # cmd =  ["/bin/sh", "-c", '. "$1" && get_vrn "$2"', "_", fp_, "-h"]
+
+#     return_code = 1
+#     # # try:
+#     # #     result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+#     # #     print("result", result)
+#     # #     for r in result.stdout.splitlines():
+#     # #         hudt.appendPlainText(r)
+#     # #     print(f'Bash script failed {fp_}. error code: {result.returncode}')
+#     # # except subprocess.CalledProcessError as e:
+#     # #     return_code = e.returncode
+#     # # except Exception:
+#     # #     hudt.appendPlainText("Error in get_help function")
+#     # #     return
+#     if return_code != 0:
+#         fp_ = resources / script
+#         show_help()
 
 
 def get_latest_github_release(user, repo):
@@ -575,21 +598,15 @@ def help_about(lclhome, hudt, version_no):
 
 def return_terminal():
     terminals = []
-
     term_env = os.environ.get("TERMINAL")
-    if term_env:
+    if term_env and term_env not in TERMINALS:
         terminals.append(term_env)
 
-    terminals.extend([
-        "x-terminal-emulator", "mate-terminal", "gnome-terminal", "terminator", "xfce4-terminal", "urxvt", "rxvt",
-        "termit", "Eterm", "aterm", "uxterm", "xterm", "roxterm", "termite", "lxterminal", "terminology", "st",
-        "qterminal", "lilyterm", "tilix", "terminix", "konsole", "kitty", "guake", "tilda", "alacritty", "hyper", "wezterm",
-        "rio",
-    ])
+    terminals.extend(TERMINALS)
 
-    for terminal in terminals:
-        if shutil.which(terminal):
-            return terminal
+    for term in terminals:
+        if shutil.which(term):
+            return term
     return None
     # raise RuntimeError("No terminal emulator found")
 
@@ -618,7 +635,6 @@ def run_set_helper(script_path, args=None, is_polkit=False, input_data=None):
     stdout = result.stdout.decode(errors="replace")
     stderr = result.stderr.decode(errors="replace")
     if result.returncode != 0:
-        result = 1
         stdout = "STDOUT:\n" + stdout  # print any debug
         stderr = "STDERR:\n" + stderr  # gpg prints to stderr
     if stdout:
@@ -665,12 +681,27 @@ def load_konsole(lclhome, popPATH=None):
 #     # env=env,
 def load_file_manager(lclhome, popPATH=None):
     cmd = []
-    has_dbus_run = shutil.which("dbus-run-session") is not None
-    if has_dbus_run:
-        cmd += ["dbus-run-session"]
+
+    # has_dbus_run = shutil.which("dbus-run-session") is not None
+    # if has_dbus_run:
+    #    cmd += ["dbus-run-session"]
+
+    fm = ""
+    for f in FILE_MANAGERS:
+        if shutil.which(f):
+            fm = f
+    if not fm:
+        print("No default file manager found. set FILE_MANAGER qtfunctions.py")
+        return None
+
+    # get default or user set file manager returns empty string if unsuccesful
+    # import showinfm
+    # fm = showinfm.valid_file_manager()
+    # if not fm:
+    #     fm = "xdg-open"  # original
 
     work_area = lclhome if not popPATH else popPATH
-    cmd += ["xdg-open", str(Path(work_area).resolve())]
+    cmd += [fm, str(Path(work_area).resolve())]
 
     subprocess.Popen(
         cmd,
@@ -689,13 +720,16 @@ def kill_process(pid):
         # os.kill(int(pid), 0)
         # os.killpg(int(pid), signal.SIGKILL)
         # print(f"Sent SIGKILL to PID {pid}")
+        return 0
     except TypeError:
         print("kill_process failed on invalid arg")
     except PermissionError:
         print(f"operation not permitted cannot close PID {pid}")
-    except ProcessLookupError:
+    except ProcessLookupError as e:
+        print("kill_process Error:", e)
         # print(f"PID {pid} does not exist")
         pass
+    return 1
 
 
 def get_timezone(j_settings: dict, json_file: Path) -> str:

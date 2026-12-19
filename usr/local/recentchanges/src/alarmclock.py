@@ -2,6 +2,7 @@ import os
 import platform
 import subprocess
 # from PySide6.QtGui import QColor, QPalette
+from pathlib import Path
 from PySide6.QtCore import QTimer, QTime, QElapsedTimer, Signal, QUrl  # , Qt
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput  # , QSoundEffect
 from PySide6.QtWidgets import QWidget, QLCDNumber, QInputDialog
@@ -38,7 +39,7 @@ class AlarmClock(QWidget):
 
     soundValidated = Signal(bool, bool, object)
 
-    def __init__(self, parent=None, theme=None, _24hformat=True, alarm_time=None, sound_file=None, sound_set_file=None, beep_file=None):
+    def __init__(self, appdata_local="", theme=None, _24hformat=True, alarm_time=None, sound_file=None, sound_set_file=None, beep_file=None, parent=None):
         super().__init__(parent)
 
         self.ui = Ui_AlarmClock()
@@ -56,12 +57,24 @@ class AlarmClock(QWidget):
         self.audio = None
         self.player = None
 
+        # 12/18/2026 added absolute path to default sound file for compatibility
+        self.resources = "./Resources"
+
+        self.lclhome = appdata_local
+        if self.lclhome:
+            if not isinstance(self.lclhome, (Path, str)):
+                raise TypeError("appdata_local must be a str or Path object")
+            if not os.path.isdir(self.lclhome):
+                raise ValueError("appdata_local must point to an existing directory")
+
+            self.resources = os.path.join(self.lclhome, "Resources")
+
         self.is_24h = _24hformat
 
         self.sound_file = None
         self.sound_set_file = None
 
-        beep_default = "./Resources/beep.wav"
+        beep_default = self.resources + "/beep.wav"  # beep_default = "./Resources/beep.wav"
         self.beep_file = None  # linux
 
         self.new_source = None
@@ -572,6 +585,7 @@ class AlarmClock(QWidget):
             self.player.setSource(QUrl.fromLocalFile(self.sound_file))
             self.player.play()
         else:
+            print("??")
             self.beep(self.beep_file)
 
     def alarm_stop(self):
@@ -650,7 +664,7 @@ class AlarmClock(QWidget):
             if not self.is_set_sound:
                 self.valid_sound = True  # valid alarm sound loaded
 
-            if self.sound_set_file and not (self.new_source and self.is_set_sound):
+            if self.sound_set_file and not (self.new_source or self.is_set_sound):
                 self.is_set_sound = True
                 self.player.setSource(QUrl.fromLocalFile(self.sound_set_file))  # chain validate on first load now check sound_set_file
                 self.new_source = None

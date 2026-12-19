@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 
 ################################################################################
-## Form generated from reading UI file 'untitled13latest.ui'
+## Form generated from reading UI file 'untitled13.ui'
 ##
 ## Created by: Qt User Interface Compiler version 6.8.2
 ##
@@ -28,7 +28,7 @@ class Ui_MainWindow(object):
     def setupUi(self, MainWindow):
         if not MainWindow.objectName():
             MainWindow.setObjectName(u"MainWindow")
-        MainWindow.resize(1579, 995)
+        MainWindow.resize(1752, 1024)
         sizePolicy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         sizePolicy.setHorizontalStretch(0)
         sizePolicy.setVerticalStretch(0)
@@ -695,6 +695,22 @@ class Ui_MainWindow(object):
 
         self.gridLayout.addWidget(self.widget, 28, 4, 5, 4)
 
+        self.frootButton = QPushButton(self.page)
+        self.frootButton.setObjectName(u"frootButton")
+        self.frootButton.setEnabled(True)
+        self.frootButton.setMinimumSize(QSize(89, 22))
+        self.frootButton.setMaximumSize(QSize(89, 22))
+
+        self.gridLayout.addWidget(self.frootButton, 10, 4, 1, 1)
+
+        self.rootButton = QPushButton(self.page)
+        self.rootButton.setObjectName(u"rootButton")
+        self.rootButton.setEnabled(True)
+        self.rootButton.setMinimumSize(QSize(89, 22))
+        self.rootButton.setMaximumSize(QSize(89, 22))
+
+        self.gridLayout.addWidget(self.rootButton, 9, 4, 1, 1)
+
 
         self.gridLayout_3.addLayout(self.gridLayout, 0, 0, 1, 1)
 
@@ -935,7 +951,7 @@ class Ui_MainWindow(object):
         MainWindow.setCentralWidget(self.centralwidget)
         self.menubar = QMenuBar(MainWindow)
         self.menubar.setObjectName(u"menubar")
-        self.menubar.setGeometry(QRect(0, 0, 1579, 19))
+        self.menubar.setGeometry(QRect(0, 0, 1752, 19))
         self.menuRecent_changes = QMenu(self.menubar)
         self.menuRecent_changes.setObjectName(u"menuRecent_changes")
         self.menuHelp = QMenu(self.menubar)
@@ -1074,7 +1090,7 @@ class Ui_MainWindow(object):
 #endif // QT_CONFIG(tooltip)
         self.diffchkc.setText(QCoreApplication.translate("MainWindow", u"Symmetrics", None))
 #if QT_CONFIG(tooltip)
-        self.diffchkd.setToolTip(QCoreApplication.translate("MainWindow", u"Show miss rate and other metric differences in diff file", None))
+        self.diffchkd.setToolTip(QCoreApplication.translate("MainWindow", u"include scan history in diff file", None))
 #endif // QT_CONFIG(tooltip)
         self.diffchkd.setText(QCoreApplication.translate("MainWindow", u"Include previous scans", None))
         self.difflabel.setText(QCoreApplication.translate("MainWindow", u"Options", None))
@@ -1113,12 +1129,12 @@ class Ui_MainWindow(object):
 #endif // QT_CONFIG(tooltip)
         self.ntbrowseb2.setText(QCoreApplication.translate("MainWindow", u"Folder", None))
 #if QT_CONFIG(tooltip)
-        self.ntbrowseb3.setToolTip(QCoreApplication.translate("MainWindow", u"search newer than a folder", None))
+        self.ntbrowseb3.setToolTip("")
 #endif // QT_CONFIG(tooltip)
         self.ntbrowseb3.setText(QCoreApplication.translate("MainWindow", u"File Manager", None))
         self.dlabel.setText(QCoreApplication.translate("MainWindow", u"Find", None))
 #if QT_CONFIG(tooltip)
-        self.ftimebf.setToolTip(QCoreApplication.translate("MainWindow", u"output desktop", None))
+        self.ftimebf.setToolTip("")
 #endif // QT_CONFIG(tooltip)
         self.ftimebf.setText(QCoreApplication.translate("MainWindow", u"5 Min Filtered", None))
 #if QT_CONFIG(tooltip)
@@ -1127,7 +1143,7 @@ class Ui_MainWindow(object):
         self.combftimeout.setItemText(0, QCoreApplication.translate("MainWindow", u"/tmp", None))
 
 #if QT_CONFIG(tooltip)
-        self.combftimeout.setToolTip(QCoreApplication.translate("MainWindow", u"unfiltered search output", None))
+        self.combftimeout.setToolTip(QCoreApplication.translate("MainWindow", u"recentchanges output", None))
 #endif // QT_CONFIG(tooltip)
         self.stopButton.setText(QCoreApplication.translate("MainWindow", u"Stop", None))
 #if QT_CONFIG(tooltip)
@@ -1147,11 +1163,19 @@ class Ui_MainWindow(object):
         self.resetButton.setText(QCoreApplication.translate("MainWindow", u"Defaults", None))
         self.ntsb.setText(QCoreApplication.translate("MainWindow", u"Search", None))
 #if QT_CONFIG(tooltip)
-        self.stimebf.setToolTip(QCoreApplication.translate("MainWindow", u"by time output desktop", None))
+        self.stimebf.setToolTip(QCoreApplication.translate("MainWindow", u"filtered by time", None))
 #endif // QT_CONFIG(tooltip)
         self.stimebf.setText(QCoreApplication.translate("MainWindow", u"Filtered", None))
         self.stimeb.setText(QCoreApplication.translate("MainWindow", u"Search", None))
         self.ftimeb.setText(QCoreApplication.translate("MainWindow", u"5 Min Search", None))
+#if QT_CONFIG(tooltip)
+        self.frootButton.setToolTip(QCoreApplication.translate("MainWindow", u"--SRC tag to find output to a root folder", None))
+#endif // QT_CONFIG(tooltip)
+        self.frootButton.setText(QCoreApplication.translate("MainWindow", u"5 Min Root Dir", None))
+#if QT_CONFIG(tooltip)
+        self.rootButton.setToolTip(QCoreApplication.translate("MainWindow", u"--SRC n tag to find output to a root folder", None))
+#endif // QT_CONFIG(tooltip)
+        self.rootButton.setText(QCoreApplication.translate("MainWindow", u"Root Dir", None))
         self.dbmainlabel.setText(QCoreApplication.translate("MainWindow", u"Status: Offline", None))
 #if QT_CONFIG(tooltip)
         self.dbmainb1.setToolTip(QCoreApplication.translate("MainWindow", u"remove cache items from logs and stats table", None))
@@ -1165,7 +1189,7 @@ class Ui_MainWindow(object):
         self.toolrtb_2.setText(QCoreApplication.translate("MainWindow", u"3", None))
         self.dbsymlabel.setText(QCoreApplication.translate("MainWindow", u"symmetrics", None))
 #if QT_CONFIG(tooltip)
-        self.dbchka.setToolTip(QCoreApplication.translate("MainWindow", u"Show miss rate in difference file ect", None))
+        self.dbchka.setToolTip(QCoreApplication.translate("MainWindow", u"Show miss rate in diff file ect", None))
 #endif // QT_CONFIG(tooltip)
         self.dbchka.setText("")
         self.combdb.setItemText(0, "")
@@ -1178,7 +1202,7 @@ class Ui_MainWindow(object):
         self.dbmainb4.setText(QCoreApplication.translate("MainWindow", u"Set Hardlinks", None))
         self.dbprevlabel.setText(QCoreApplication.translate("MainWindow", u"previous", None))
 #if QT_CONFIG(tooltip)
-        self.dbchkb.setToolTip(QCoreApplication.translate("MainWindow", u"Show miss rate in difference file ect", None))
+        self.dbchkb.setToolTip(QCoreApplication.translate("MainWindow", u"include scan history in diff file", None))
 #endif // QT_CONFIG(tooltip)
         self.dbchkb.setText("")
         self.dbidxb3.setText(QCoreApplication.translate("MainWindow", u"Scan IDX", None))

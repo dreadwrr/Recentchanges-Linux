@@ -9,8 +9,8 @@ import zipfile
 from datetime import datetime, timedelta
 from collections import Counter
 from pathlib import Path
-from .config import load_toml
 from .configfunctions import get_config
+from .configfunctions import get_toml
 from .dirwalkerfunctions import files_search
 from .dirwalkerfunctions import get_base_folders
 from .dirwalkerfunctions import get_relavant_mounts
@@ -21,11 +21,12 @@ from .pyfunctions import cprint
 from .pyfunctions import escf_py
 from .pyfunctions import unescf_py
 from .pyfunctions import user_path
+from .rntchangesfunctions import display
 from .rntchangesfunctions import filter_lines_from_list
 from .rntchangesfunctions import get_runtime_exclude_list
 from .rntchangesfunctions import removefile
 from .rntchangesfunctions import set_xdg
-# 06/16/2026
+# 11/29/2026
 
 
 def archive_failure_blk(result, file_list):
@@ -76,7 +77,7 @@ def has_content(recent_files):
 
 # apply filter.py, filter out inclusions and decode any newline characters
 # windows would add " " quotes to the paths for 7zip winrar
-def encase_line(target_files, temp_dir, arch_exclude, usr, moduleNAME):
+def encase_line(target_files, temp_dir, arch_exclude, filters, usr, moduleNAME):
     results = []
     newline_char = False
 
@@ -89,7 +90,7 @@ def encase_line(target_files, temp_dir, arch_exclude, usr, moduleNAME):
         rows = [(p,) for p in target_files]
 
         escaped_user = re.escape(usr)
-        n_line = filter_lines_from_list(rows, escaped_user, idx=0)
+        n_line = filter_lines_from_list(rows, escaped_user, filters, idx=0)
         if n_line is None:
             return None
 
@@ -119,7 +120,7 @@ def encase_line(target_files, temp_dir, arch_exclude, usr, moduleNAME):
         return None, False
 
 
-def comp_archive(target_files, archive, temp_dir, downloads, arch_exclude, usr, moduleNAME, zipPROGRAM, zipPATH, tarcmode, tarclevel, zipcmode, ziplevel, strip):
+def comp_archive(target_files, archive, temp_dir, downloads, arch_exclude, filters, usr, moduleNAME, zipPROGRAM, zipPATH, tarcmode, tarclevel, zipcmode, ziplevel, strip):
 
     archflnm = archive + ".zip"
     if zipPROGRAM == "zip":
@@ -156,7 +157,7 @@ def comp_archive(target_files, archive, temp_dir, downloads, arch_exclude, usr, 
         print("Unrecognized zip program skipping archive.")
         return 1
 
-    xdata, newline_char = encase_line(target_files, temp_dir, arch_exclude, usr, moduleNAME)
+    xdata, newline_char = encase_line(target_files, temp_dir, arch_exclude, filters, usr, moduleNAME)
     if xdata is None:
         return 1
     elif not xdata:
@@ -316,8 +317,7 @@ def main(localappdata, action, filename, extension, basedir, usr, dspEDITOR, dsp
 
     localappdata = Path(localappdata)
 
-    toml, json_file, home_dir, xdg_config, xdg_runtime, xdg_state, usr, uid, gid = get_config(localappdata, usr, platform="Linux")
-    config = load_toml(toml)
+    config, toml, json_file, home_dir, xdg_config, xdg_runtime, xdg_state, usr, uid, gid = get_config(localappdata, usr, platform="Linux")
     if not config:
         return 1
     exclDIRS = user_path(config['search']['exclDIRS'], usr)
@@ -586,17 +586,31 @@ def main(localappdata, action, filename, extension, basedir, usr, dspEDITOR, dsp
                     cache_s, gnupg_home, str(log_path), recent_files
                 )
 
+                filter_toml = pst_data / "filter.toml"
+                filters = get_toml(filter_toml, localappdata, "filter.toml", "filter.toml", "filter", usr, uid, gid)
+                if not filters:
+                    return 1
+
+                filter_patterns = filters.get("_filter", [])  # _toml
+
+                filters = [
+                    p.replace("\\", "\\\\")
+                    for p in filter_patterns
+                ]
+
                 res = comp_archive(
-                    target_files, archive, temp_dir, downloads, arch_exclude, usr,
-                    moduleNAME, zipPROGRAM, zipPATH, tarcmode, tarclevel,
+                    target_files, archive, temp_dir, downloads, arch_exclude, filters,
+                    usr, moduleNAME, zipPROGRAM, zipPATH, tarcmode, tarclevel,
                     zipcmode, ziplevel, strip
                 )
 
             # elif downloads and cutoffTIME is not None:
             #     res = 1
             #     print(f"no archive path list: {target_files} couldnt compress")
-            print(f"RESULT: {recent_files}")
-            # display(dspEDITOR, recent_files, dspPATH, True)  # cant open as root for compatibility and security *
+
+            # print(f"RESULT: {recent_files}")  # alternative for not opening as root for compatibility and security *
+            display(dspEDITOR, recent_files, dspPATH, True, user=usr)
+
             if res != 0:
                 pass
                 # return 1

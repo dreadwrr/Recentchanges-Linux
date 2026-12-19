@@ -1,16 +1,9 @@
 import csv
 import re
-import importlib.util
 from collections import defaultdict
-from .configfunctions import find_install
-install_root = find_install()
-filter_patterns_path = install_root / "filter.py"
-spec = importlib.util.spec_from_file_location("user_filter", filter_patterns_path)
-user_filter = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(user_filter)
 
 
-def update_filter_csv(recent, csv_file, escaped_user):
+def update_filter_csv(recent, csv_file, escaped_user, user_filter):
 
     hits_dict = defaultdict(int)
 
@@ -24,7 +17,7 @@ def update_filter_csv(recent, csv_file, escaped_user):
     except FileNotFoundError:
         pass
 
-    patterns = user_filter._filter
+    patterns = user_filter
 
     for pattern_literal in patterns:
 

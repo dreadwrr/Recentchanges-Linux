@@ -1,7 +1,6 @@
-# developer buddy v6.6 core                     08/21/2026
+# developer buddy v6.8 core                     12/17/2026
 import csv
 import glob
-import importlib.util
 import logging
 import magic
 import os
@@ -10,28 +9,23 @@ import shlex
 import shutil
 import subprocess
 import sys
-import time
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from .config import update_toml_values
-from .configfunctions import find_install
-from .dirwalkerfunctions import files_search
-from .fsearchparallel import process_lines
-from .fsearchscan import process_scan
+from .dirwalkerfunctions import ErrorHandler
+from .gpgcrypto import set_cmd
 from .pyfunctions import cprint
 from .pyfunctions import suppress_list
+from .pyfunctions import unescf_py
 from .pyfunctions import user_path
-install_root = find_install()
-filter_patterns_path = install_root / "filter.py"
-spec = importlib.util.spec_from_file_location("user_filter", filter_patterns_path)
-user_filter = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(user_filter)
+
 # Note: For database cacheclear / terminal supression see config.toml
 
 
-def reset_csvliteral(csv_file):
+def reset_csvliteral(csv_file, filterhitRESET):
 
-    patterns_to_reset = user_filter._filterhitRESET
+    patterns_to_reset = filterhitRESET
     is_diff = False
     try:
         with open(csv_file, newline='') as f:
@@ -166,9 +160,9 @@ def logic(syschg, nodiff, diffrlt, validrlt, thetime, argone, argf, result_outpu
 
         if method == "rnt":
 
-            if validrlt == "nofiles":
-                cprint.cyan('There were no files to grab.')
-                print()
+            # if validrlt == "nofiles":
+            #     cprint.cyan('There were no files to grab.')
+            #     print()
 
             if thetime != "noarguser":
                 cprint.cyan(f'All system files in the last {argone} seconds are included')
@@ -192,9 +186,10 @@ def logic(syschg, nodiff, diffrlt, validrlt, thetime, argone, argf, result_outpu
         cprint.green('Nothing in the sys diff file. That is the results themselves are true.')
 
 
-# dspEDITOR disabled and results opened in bash wrapper /usr/local/bin/recentchanges to not run query or editor as root **
+# dspEDITOR can be disabled and results opened in bash wrapper /opt/developerbuddy/recentchanges to not run query or editor as root **
 # open text editor   # Resource leaks   wait() commun
-def display(dspEDITOR, filepath, dspPATH, syschg=False):
+def display(dspEDITOR, filepath, dspPATH, syschg, user=None):
+
     if not (dspEDITOR and dspPATH):
         return
     if not syschg:
@@ -203,62 +198,97 @@ def display(dspEDITOR, filepath, dspPATH, syschg=False):
 
     if os.path.isfile(filepath):  # and os.path.getsize(filepath) != 0:
         try:
-            subprocess.Popen([dspPATH, filepath])  # , shell=True windows **
+            cmd = set_cmd(user)
+            cmd += [dspPATH, filepath]
+            subprocess.Popen(cmd, start_new_session=True)  # , shell=True windows **
         except Exception as e:
             print(f"{dspEDITOR} failed. Try setting abs editor path (dspPATH). Error: {e}")
 
 
+# original version
+# def resolve_editor(dspEDITOR, dspPATH, toml_file):
+
+#     EDITOR_MAP = {
+#         "xed": r"/usr/bin/xed",
+#         "featherpad": r"/usr/bin/featherpad"
+#     }
+
+#     display_editor = dspEDITOR
+
+#     def get_editor_path(editor_key, dspPATH):
+#         if dspPATH:
+#             return dspPATH
+#         return EDITOR_MAP.get(editor_key.lower())
+
+#     def validate_editor(editor_path, editor_key, dspPATH):
+#         if not editor_path:
+#             print(f"{dspEDITOR} not found please specify a dspPATH or path to an editor in settings")
+#         elif os.path.isfile(editor_path):
+#             return True
+#         elif dspPATH:
+#             print(f"{editor_key} dspPATH incorrect: {dspPATH}")
+#         elif editor_path:
+#             print(f"{editor_key} not installed (expected: {editor_path})")
+#         else:
+#             print(f"Invalid value for dspEDITOR {dspEDITOR}")
+#         return False
+
+#     editor_key = dspEDITOR.lower()
+#     editor_path = None
+
+#     if editor_key == "featherpad" and not dspPATH:
+#         editor_path = shutil.which("featherpad")
+#     elif editor_key == "xed" and not dspPATH:
+#         editor_path = shutil.which("xed")
+
+#     if not editor_path:
+
+#          editor_path = get_editor_path(editor_key, dspPATH)
+
+#          if not validate_editor(editor_path, editor_key, dspPATH):
+#              display_editor = False
+#              # update_config(toml_file, "dspEDITOR", "true")  # python version
+#              update_toml_values({'display': {'dspEDITOR': False}}, toml_file)
+#              editor_path = ""
+
+#    return display_editor, editor_path
+
+
 def resolve_editor(dspEDITOR, dspPATH, toml_file):
+    dspEDITOR = multi_value(dspEDITOR)
 
-    EDITOR_MAP = {
-        "xed": r"/usr/bin/xed",
-        "featherpad": r"/usr/bin/featherpad"
-    }
-
-    display_editor = dspEDITOR
-
-    def get_editor_path(editor_key, dspPATH):
+    if dspEDITOR:  # user wants results output in text editor
+        # verify we have a working one
         if dspPATH:
-            return dspPATH
-        return EDITOR_MAP.get(editor_key.lower())
+            if os.path.isfile(dspPATH):
+                return dspEDITOR, dspPATH
+            else:
+                print(f"{dspEDITOR} dspPATH incorrect: {dspPATH}")
 
-    def validate_editor(editor_path, editor_key, dspPATH):
-        if os.path.isfile(editor_path):
-            return True
-        if dspPATH:
-            print(f"{editor_key} dspPATH incorrect: {dspPATH}")
-        elif editor_path is not None:
-            print(f"{editor_key} not installed (expected: {editor_path})")
-        elif not editor_path:
-            print(f"Invalid value for dspEDITOR {dspEDITOR}")
-        return False
+        else:
+            editor_path = shutil.which(dspEDITOR)
+            if editor_path:
+                return dspEDITOR, editor_path
 
-    editor_key = dspEDITOR.lower()
-    editor_path = None
+            editors = ["mousepad", "xed", "featherpad", "gedit", "geany", "zed", "subl", "kate", "gnome-text-editor", "xdg-open"]
+            if dspEDITOR in editors:
+                editors.remove(dspEDITOR)
 
-    if editor_key == "featherpad" and not dspPATH:
-        editor_path = shutil.which("featherpad")
-    elif editor_key == "xed" and not dspPATH:
-        editor_path = shutil.which("xed")
+            for e in editors:
+                editor_path = shutil.which(e)
+                if editor_path:
+                    return e, editor_path
 
-    if not editor_path:
+            if os.path.isfile("/usr/bin/" + dspEDITOR):
+                return dspEDITOR, "/usr/bin/" + dspEDITOR
 
-        editor_path = get_editor_path(editor_key, dspPATH)
-        if not editor_path:
-            if dspPATH:
-                print(f"Invalid path {dspPATH} for setting dspPATH")
-                return None, None
-            print(f"{dspEDITOR} not found please specify a dspPATH or path to an editor in settings")
+        dspEDITOR = None
+        # print(f"Couldnt find {dspEDITOR} in path. continuing without editor")
+        # update_toml_setting('display', "dspEDITOR", "false", toml_file)
+        print(f"Couldnt find {dspEDITOR} in path or in default /usr/bin please specify dspEDITOR or dspPATH: {toml_file}")
+        update_toml_values({'display': {'dspEDITOR': False}}, toml_file)
 
-        if not validate_editor(editor_path, editor_key, dspPATH):
-            display_editor = False
-            print(f"Couldnt find {dspEDITOR} in path. continuing without editor")
-            # update_config(toml_file, "dspEDITOR", "true")  # python version
-            update_toml_values({'display': {'dspEDITOR': False}}, toml_file)
-            editor_path = ""
-
-    return display_editor, editor_path
-# end dspEDITOR disabled
+    return dspEDITOR, None
 
 
 def is_excluded(web_list, file_line):
@@ -313,6 +343,55 @@ def get_linux_distro():
     except Exception as e:
         print(f'An error occurred: {e}')
     return None, None
+
+
+# def check_basedir(basedir, ch, TAIL):
+#     '''
+#         leave basedir the same if not /mnt/live/memory/changes and set TAIL
+#         if basedir is /mnt/live/memory/changes check if porteus and change TAIL for .wh. files. and change from %p to %P
+#         otherwise set basedir to / '''
+#     is_porteus = False
+#     if basedir != '/':
+#         if os.path.exists(ch):
+#             b = basedir.rstrip('/')
+#             if b == ch:
+#                 res = porteus_linux_check(any_version=True)
+#                 if res:
+#                     basedir = b
+#                     is_porteus = True
+#                     TAIL += ["!", "-name", ".wh.*", "-not", "-type", "d", "-printf", "%T@ %A@ %C@ %i %M %n %s %u %g %m /%P\\0"]  # use relative path for changes folder
+#                     return basedir, is_porteus
+#                 # if not porteus or if None inconclusion
+#                 else:
+#                     print("not porteus defaulting to /")
+#                     basedir = "/"
+#     TAIL += ["-not", "-type", "d", "-printf", "%T@ %A@ %C@ %i %M %n %s %u %g %m %p\\0"]  # otherwise use absolute as normal
+#     return basedir, is_porteus
+
+
+def check_basedir(basedir, ch, TAIL, has_changes):
+    '''
+        leave basedir the same if not /mnt/live/memory/changes and set TAIL
+        if basedir is /mnt/live/memory/changes check if porteus and change TAIL for .wh. files. and change from %p to %P
+        otherwise set basedir to / '''
+    is_porteus = False
+
+    if has_changes:
+        if os.path.exists(ch):
+            res = porteus_linux_check(any_version=True)
+            if res:
+
+                is_porteus = True
+                TAIL += ["!", "-name", ".wh.*", "-not", "-type", "d", "-printf", "%T@ %A@ %C@ %i %M %n %s %u %g %m /%P\\0"]  # use relative path for changes folder
+                return basedir, is_porteus
+            # if not porteus or if None inconclusion
+            else:
+                print("not porteus defaulting to /")
+        else:
+            print("basedir", basedir, "does not exist defaulting to /")
+        basedir = "/"
+    TAIL += ["-not", "-type", "d", "-printf", "%T@ %A@ %C@ %i %M %n %s %u %g %m %p\\0"]  # otherwise use absolute as normal
+    return basedir, is_porteus
 
 
 def porteus_linux_check(any_version=False):
@@ -377,33 +456,33 @@ def build_xdg_settings(xdg_config, xdg_runtime, xdg_state):
     return ",\t".join(settings)
 
 
-def find_scan(recent, complete, init, cfr, search_start_dt, user_setting, logging_values, end, cstart, exclDIRS, excluded_paths, iqt=False, logger=None, strt=20, endp=60):
+# def find_scan(recent, complete, init, cfr, search_start_dt, user_setting, logging_values, end, cstart, exclDIRS, excluded_paths, iqt=False, logger=None, strt=20, endp=60):
 
-    records = []
+#     records = []
 
-    basedir = user_setting['basedir']
-    feedback = user_setting['feedback']
+#     basedir = user_setting['basedir']
+#     feedback = user_setting['feedback']
 
-    # normal execution
+    # # normal execution
 
-    records, _ = files_search(basedir, search_start_dt, feedback, exclDIRS, excluded_paths=excluded_paths, iqt=iqt, logger=logger, strt=strt, endp=endp)
-    strt += 15
-    end = time.time()
+    # records, _ = files_search(basedir, search_start_dt, feedback, exclDIRS, excluded_paths=excluded_paths, iqt=iqt, logger=logger, strt=strt, endp=endp)
+    # strt += 15
+    # end = time.time()
 
-    if records is None:
-        return None, [], end, cstart
-    endp += 30
+    # if records is None:
+    #     return None, [], end, cstart
+    # endp += 30
 
-    if init and user_setting['checksum']:
-        out_text = "Running checksum."
-        if user_setting['feedback']:
-            out_text = "\n" + out_text
-        cprint.cyan(out_text)
-        cstart = time.time()
+    # if init and user_setting['checksum']:
+    #     out_text = "Running checksum."
+    #     if user_setting['feedback']:
+    #         out_text = "\n" + out_text
+    #     cprint.cyan(out_text)
+    #     cstart = time.time()
 
-    recent, complete = process_lines(process_scan, records, search_start_dt, 'FSEARCH', user_setting, logging_values, cfr, iqt, strt, endp)
+    # recent, complete = process_lines(process_scan, records, search_start_dt, 'FSEARCH', user_setting, logging_values, cfr, iqt, strt, endp)
 
-    return recent, complete, end, cstart
+    # return recent, complete, end, cstart
 
 
 # One search ctime > mtime for downloaded, copied or preserved metadata files. cmin. Main search for mtime newer than mmin.
@@ -523,56 +602,95 @@ def find_files(find_command, search_paths, records, recentnul, feedback):
 # recentchanges search
 # after checking for a previous search it is required to remove all old searches to keep the workspace clean and avoid write problems later.
 #  Also copy the old search to the MDY folder in /tmpfor later diff retention
+# def clear_logs(dirSRC, method, appdata_local, moduleNAME, archivesrh):
+
+#     FLBRAND = datetime.now().strftime("MDY_%m-%d-%y-TIME_%H_%M_%S")  # %y-%m-%d better sorting?
+#     validrlt = ""
+
+    # # Archive last search to /tmp
+    # keep = [
+    #     "xSystemchanges",
+    #     "xSystemDiffFromLastSearch",
+    #     "xFltDiffFromLastSearch",
+    #     "xFltchanges",
+    # ]
+
+    # new_folder = None
+    # for suffix in keep:
+    #     pattern = os.path.join(dirSRC, f"{moduleNAME}{suffix}*")
+    #     matches = glob.glob(pattern)
+    #     for fp in matches:
+    #         if not new_folder:
+    #             validrlt = "prev"  # mark as not first time search
+    #             new_folder = os.path.join(appdata_local, f"{moduleNAME}_{FLBRAND}")
+    #             Path(new_folder).mkdir(parents=True, exist_ok=True)
+    #         try:
+    #             shutil.move(fp, new_folder)
+    #         except Exception as e:
+    #             print(f'clear_logs func Failed to move {fp} to appdata: {e}')
+
+    # # Delete oldest dir
+    # if validrlt == "prev":
+
+    #     pattern = os.path.join(appdata_local, f"{moduleNAME}_MDY_*")
+
+    #     dirs = glob.glob(pattern)
+    #     dirs = [d for d in dirs if os.path.isdir(d)]
+
+    #     dirs.sort()
+    #     while len(dirs) > archivesrh:
+    #         oldest = dirs.pop(0)
+    #         try:
+    #             shutil.rmtree(oldest)
+    #         except Exception as e:
+    #             print(f"Error deleting {oldest}: {e}")
+    # # End Delete
+
+    # suffixes = [
+    #     "xSystemDiffFromLastSearch",
+    #     "xFltDiffFromLastSearch",
+    #     "xFltchanges",
+    #     "xFltTmp",
+    #     "xSystemchanges",
+    #     "xSystemTmp",
+    # ]
+
+    # if method != 'rnt':
+    #     suffixes += [
+    #         "xNewerThan",
+    #         "xDiffFromLast"
+    #     ]
+
+    # for suffix in suffixes:
+
+    #     pattern = os.path.join(dirSRC, f"{moduleNAME}{suffix}*")
+
+    #     for filepath in glob.glob(pattern):
+    #         try:
+    #             os.remove(filepath)
+
+    #         except FileNotFoundError:
+    #             pass
+    # return validrlt
+
+
 def clear_logs(dirSRC, method, appdata_local, moduleNAME, archivesrh):
+    '''
+        for recentchanges search. it is required to remove all old searches to keep the workspace clean and avoid write problems later.
+        This will erase all types and achieve this result. This used to first copy the old search to the MDY folder in /tmp for later diff
+        retention and check if previous searches is over the limit first. It has been modified for qt moving the previous search to db.  '''
 
-    FLBRAND = datetime.now().strftime("MDY_%m-%d-%y-TIME_%H_%M_%S")  # %y-%m-%d better sorting?
-    validrlt = ""
+    # FLBRAND = datetime.now().strftime("MDY_%m-%d-%y-TIME_%H_%M_%S")  # %y-%m-%d better sorting?
 
-    # Archive last search to /tmp
-    keep = [
-        "xSystemchanges",
-        "xSystemDiffFromLastSearch",
-        "xFltDiffFromLastSearch",
-        "xFltchanges",
-    ]
-
-    new_folder = None
-    for suffix in keep:
-        pattern = os.path.join(dirSRC, f"{moduleNAME}{suffix}*")
-        matches = glob.glob(pattern)
-        for fp in matches:
-            if not new_folder:
-                validrlt = "prev"  # mark as not first time search
-                new_folder = os.path.join(appdata_local, f"{moduleNAME}_{FLBRAND}")
-                Path(new_folder).mkdir(parents=True, exist_ok=True)
-            try:
-                shutil.move(fp, new_folder)
-            except Exception as e:
-                print(f'clear_logs func Failed to move {fp} to appdata: {e}')
-
-    if validrlt == "prev":
-        # Delete oldest dir
-        pattern = os.path.join(appdata_local, f"{moduleNAME}_MDY_*")
-
-        dirs = glob.glob(pattern)
-        dirs = [d for d in dirs if os.path.isdir(d)]
-
-        dirs.sort()
-        while len(dirs) > archivesrh:
-            oldest = dirs.pop(0)
-            try:
-                shutil.rmtree(oldest)
-            except Exception as e:
-                print(f"Error deleting {oldest}: {e}")
-        # End Delete
+    # Archive last search to save to database
 
     suffixes = [
-        "xSystemDiffFromLastSearch",
-        "xFltDiffFromLastSearch",
-        "xFltchanges",
-        "xFltTmp",
         "xSystemchanges",
-        "xSystemTmp",
+        "xSystemDiffFromLastSearch",
+        "xFltchanges",
+        "xFltDiffFromLastSearch",
+        "xFltTmp",
+        "xSystemTmp"
     ]
 
     if method != 'rnt':
@@ -591,7 +709,6 @@ def clear_logs(dirSRC, method, appdata_local, moduleNAME, archivesrh):
 
             except FileNotFoundError:
                 pass
-    return validrlt
 
 
 def check_utility(zipPATH=None, downloads=None, popPATH=None, alarm_sound=None, alarm_set_sound=None):
@@ -619,14 +736,15 @@ def check_utility(zipPATH=None, downloads=None, popPATH=None, alarm_sound=None, 
     return res
 
 
-def filter_lines_from_list(lines, escaped_user, idx=1):
-    if user_filter is None:
-        print("Error unable to load filter filter.py")
+# apply filter.toml filter to TMPOPT
+def filter_lines_from_list(lines, escaped_user, exclude_patterns, idx=1):
+    if exclude_patterns is None:
+        print("Error unable to load filter filter.toml")
         return None
-    user_filter._filter = user_path(user_filter._filter, escaped_user)
+    exclude_patterns = user_path(exclude_patterns, escaped_user)
 
-    regexes = [re.compile(p) for p in user_filter._filter]
-    # regexes = [re.compile(p.replace("{{user}}", escaped_user)) for p in user_filter._filter]
+    regexes = [re.compile(p.replace("{{user}}", escaped_user)) for p in exclude_patterns]
+    # regexes = [re.compile(p) for p in user_filter._filter]
 
     # filtered = [
     #     line for line in lines
@@ -705,141 +823,408 @@ def line_included(line, patterns):
 
 
 # prev search?
-def hsearch(oldsort, appdata, moduleNAME, flnm):
+# def hsearch(oldsort, appdata, moduleNAME, flnm):
+#     ''' if no old search file was found check for stored prev search '''
+    # dir_pth = os.path.join(appdata, f"{moduleNAME}_MDY_*")
+    # folders = sorted(glob.glob(dir_pth), reverse=True)
 
-    dir_pth = os.path.join(appdata, f"{moduleNAME}_MDY_*")
-    folders = sorted(glob.glob(dir_pth), reverse=True)
+    # # glob changes based on flnm
 
-    # glob changes based on flnm
+    # for folder in folders:
+    #    pattern = os.path.join(folder, f"{moduleNAME}{flnm}*")  # pattern = os.path.join(folder, f"{moduleNAME}xSystemchanges{argone}*")
+    #    matching_files = sorted(glob.glob(pattern), reverse=True)
 
-    for folder in folders:
-        pattern = os.path.join(folder, f"{moduleNAME}{flnm}*")  # pattern = os.path.join(folder, f"{moduleNAME}xSystemchanges{argone}*")
-        matching_files = sorted(glob.glob(pattern), reverse=True)
+    #    for file in matching_files:
+    #        if not oldsort:
+    #            if os.path.isfile(file):
+    #                with open(file, 'r') as f:
+    #                    oldsort.clear()
+    #                    oldsort.extend(f.readlines())
+    #                # break  # commented out for sqlcipher
+    #        else:
+    #            removefile(file)  # added to remove history of searches until adding another table to sqlcipher and eliminate old files altogether
 
-        for file in matching_files:
-            if not oldsort:
-                if os.path.isfile(file):
-                    with open(file, 'r') as f:
-                        oldsort.clear()
-                        oldsort.extend(f.readlines())
-                    # break  # commented out for sqlcipher
-            else:
-                removefile(file)  # added to remove history of searches until adding another table to sqlcipher and eliminate old files altogether
+    # if oldsort:
+    #     break
 
-        # if oldsort:
-        #     break
+
+def count_nondirs(path):
+    count = 0
+
+    try:
+        with os.scandir(path) as entries:
+            for entry in entries:
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        count += count_nondirs(entry.path)
+                    else:
+                        count += 1
+                except OSError:
+                    continue
+    except Exception:
+        pass
+    return count
+
+
+def insetdirectory(BASEDIR, usr):
+    ''' if BASEDIR starts with any set system paths return the count of seperators '''
+    template = {
+        f"/home/{usr}/Downloads/",
+        f"/home/{usr}/Pictures/",
+        f"/home/{usr}/Desktop/",
+        f"/home/{usr}/Documents/",
+        f"/home/{usr}/Music/",
+        f"/home/{usr}/Public/",
+        f"/home/{usr}/Videos/",
+        f"/home/{usr}/",
+        "/bin/",
+        "/etc/",
+        "/lib/",
+        "/lib64/",
+        "/opt/",
+        "/root/",
+        "/sbin/",
+        "/usr/bin/",
+        "/usr/include/",
+        "/usr/lib/",
+        "/usr/lib32/",
+        "/usr/lib64/",
+        "/usr/local/",
+        "/usr/share/",
+        "/usr/src/",
+        "/usr/",
+        "/var/lib/",
+        "/var/local/",
+        "/var/opt/",
+        "/var/run/",
+        "/var/tmp/",
+        "/var/",
+    }
+
+    matches = [d for d in template if BASEDIR.startswith(d)]
+    DEPTH = None
+    if matches:
+        DEPTH = max(matches, key=len).count("/")
+    return DEPTH
+
+
+def valid_program(usr, SVFOLDERS):
+
+    # BASEDIR=$( cat $LOGFILE | uniq -c | sort -sr | head -n 1 | awk '{print $2}')  # BASEDIR = Counter(SVFOLDERS).most_common(1)[0][0]
+    # FCOUNT=$( grep -c "$BASEDIR" $LOGFILE)
+    BASEDIR, FCOUNT = Counter(SVFOLDERS).most_common(1)[0]
+    DEPTH = BASEDIR.count("/")
+
+    z = insetdirectory(BASEDIR, usr)
+    if z:
+        if z == DEPTH:
+            strt = z
+        else:
+            strt = z + 1
+    else:
+        strt = 2
+
+    p = 0
+    CDSTRING = None
+
+    parts = BASEDIR.split("/")
+
+    for i in range(strt, DEPTH + 1):
+        IDIR = "/".join(parts[:i + 1])
+
+        y = sum(1 for folder in SVFOLDERS if folder.startswith(IDIR))
+        if y >= p:
+            p = y
+            CDSTRING = IDIR
+        else:
+            break
+    BASEDIR = CDSTRING
+    return BASEDIR
+
+
+def get_time(sortcomplete, RECENTAPP, start_dt, argone, thetime, f):
+
+    FINTIME = sortcomplete[-1][0]
+    DIFFTIME = FINTIME - start_dt
+    h, rem = divmod(int(DIFFTIME.total_seconds()), 3600)
+    m, s = divmod(rem, 60)
+
+    ENDTM = f"{h:02}:{m:02}:{s:02}"
+    if DIFFTIME.total_seconds() == 0:
+        ENDTM = f"{ENDTM} file(s) created at: {start_dt}"
+
+    FN = RECENTAPP[-1][0]
+    ST = RECENTAPP[0][0]
+    eSRC = FN - ST
+    h, rem = divmod(int(eSRC.total_seconds()), 3600)
+    m, s = divmod(rem, 60)
+    srcE = f"{h:02}:{m:02}:{s:02}"
+
+    f.write('\n\n')
+    print("Specified:", argone, "minutes", file=f) if thetime == 'noarguser' else print("Specified:", argone, "seconds", file=f)
+    print(file=f)
+    print("Batch analysis and stats:", file=f)
+    print(ST.strftime("%H:%M:%S"), "Start", file=f)
+    print(FN.strftime("%H:%M:%S"), "Finish", file=f)
+    print(srcE, "Compile time", file=f)
+
+    return ENDTM
 
 
 # recentchanges
-def copy_files(recent, recentnul, tmpopt, argone, thetime, argtwo, usr, tempdir, archivesrh, autooutput, xzmname, cmode, fmt, lclhome=None):
-
-    # recentnul isnt used holds all filepaths from main search in \0 delimited for file transfers
-    # appname = ''
-    tmpopt_out = 'tmp_holding'                           # filtered list
-    # tout_out = 'toutput.tmp'                                 # tout temp file would hold the \0 delimited file names from recentnul
-    sortcomplete_out = 'list_complete_sorted.txt'  # unfiltered used for times only
+def copy_files(basedir, sortcomplete, tmpopt, argone, thetime, argtwo, usr, uid, gid, tempdir, autooutput, xzmname, cmode, start_dt, end_dt, range_sec, fmt, lclhome=None, return_early=False, logger=logging):
+    '''
+        argone sys.argv[1]
+        thetime sys.argv[2]
+        argtwo sys.argv[3] '''
 
     if not xzmname:
         xzmname = f"Application{os.getpid()}"
+    appname = xzmname
 
-    with open('/tmp/' + tmpopt_out, 'w') as f1:  # open('/tmp/' + tout_out, 'wb') as f2:
+    tmp = f"/tmp/tmp{os.getpid()}"
+    # work = f"work{os.getpid()}"
+    workdir = "/myfiles"
+    # atmp = f"/tmp/atmp{os.getpid()}"
 
-        for record in tmpopt:
-            if len(record) >= 2:
+    # xdata = "/logs_stats.log"
 
-                date = record[0].strftime(fmt)
-                field = record[1]
-                f1.write(date + " " + field + '\n')
+    # tfile = atmp + xdata
 
-        # \0 delim filenames
-        # f2.write(recentnul)
+    BRAND = datetime.now().strftime("MDY_%m-%d-%y-TIME_%H_%M")  # %y-%m-%d better sorting?
 
-    # for times only
-    with open('/tmp/' + sortcomplete_out, 'w') as f3:
-        for record in recent:
+    SVFILES, SVFOLDERS = [], []
 
-            date = record[0].strftime(fmt)
-            field = record[1]
-            f3.write(date + " " + field + '\n')
+    rlt = None
 
-    if os.path.isfile('/tmp/' + tmpopt_out) and os.path.getsize('/tmp/' + tmpopt_out) > 0:
+    validrlt = False
 
-        script_path = "/usr/local/save-changesnew/recentchanges"
-        if lclhome:
-            script_path = os.path.join(lclhome, 'recentchanges')
+    removefile("/tmp/" + appname + ".xzm")
+    pattern = os.path.join("/tmp", "*_xdata")
+    for r in glob.glob(pattern):
+        removefile(r)  # os.remove(r)
+
+    dest_root = tmp + workdir
+    os.makedirs(dest_root, mode=0o755)  # exist_ok=True
+    # os.makedirs(atmp, mode=0o755)
+
+    errs = []
+
+    for entry in tmpopt:
+
+        escf_path = entry[1]
+        unescf_filepath = entry[2]
+
+        rel_path = os.path.relpath(escf_path, basedir)
+
+        dest = os.path.join(dest_root, rel_path)
+
         try:
-            script_dir = os.path.dirname(script_path)
-            auto_output = str(autooutput).lower()
-            proc = subprocess.Popen(
-                [
-                    script_path,
-                    str(argone),
-                    str(thetime),
-                    str(argtwo),
-                    usr,
-                    xzmname,
-                    tempdir,
-                    tmpopt_out,
-                    sortcomplete_out,
-                    str(archivesrh),
-                    cmode,
-                    auto_output
-                ],
-                cwd=script_dir,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
+
+            fld = os.path.dirname(dest)
+
+            os.makedirs(fld, exist_ok=True)
+
+            unescf_dest = unescf_py(dest)
+            shutil.copy2(unescf_filepath, unescf_dest)
+
+            rel_fld = os.path.dirname(rel_path)
+            SVFILES.append((entry[0], os.path.join("/", rel_path)))
+            SVFOLDERS.append(os.path.join("/", rel_fld))
+        except OSError as e:
+            msg = f"Failed to copy {escf_path}"
+            print(msg)
+            errs.append(str(e))
+            errs.append(msg)
+
+    if errs:
+        with open("/tmp/" + appname + "Transferlog", "w") as f:
+            for e in errs:
+                f.write(e + '\n')
+            print(BRAND, file=f)
+
+    BASEDIR = valid_program(usr, SVFOLDERS)
+    if BASEDIR == "/":
+        print("Fatal error. exitting")
+        shutil.rmtree(tmp)
+        return None, None
+        # raise RuntimeError("Fatal error. exitting")
+    elif BASEDIR:
+
+        RECENTAPP = []  # files after finding root
+        RSYNCEXCL = []  # every other file but our files
+
+        # SYSBASE = os.path.join(basedir, BASEDIR.lstrip('/'))  # currently uses / for any basedir or drive this would need to be used for different format
+        # print(len(SVFILES))
+        for entry in SVFILES:
+            # print(entry[1])
+            # print(BASEDIR)
+            if entry[1].startswith(BASEDIR):
+                RECENTAPP.append(entry)
+            else:
+                RSYNCEXCL.append(entry)
+
+        # Are there files
+        if RECENTAPP:
+
+            rlt = BASEDIR
+            if return_early:
+                shutil.rmtree(tmp)
+                # shutil.rmtree(atmp)
+                return rlt, True
+
+            logger = logging.getLogger("SRC")
+            error_handler = ErrorHandler(logger)
+            # delete empty directories
+            for root, dirs, files in os.walk(dest_root, topdown=False, onerror=error_handler):
+                if root != dest_root and not dirs and not files:
+                    try:
+                        os.rmdir(root)
+                    except Exception as e:
+                        logger.error("Failed to remove empty dir err: %s", e)
+
+            # can create an exclude file for mksquashfs
+            # leave any file that has new line or carriage return in the name by not unescaping them
+            # with open(tfile, "w") as f:
+            #     for p in RSYNCEXCL:
+            #         p = p.lstrip('/')
+            #         p  = p.replace('\\ap22', '"')
+            #         p = p.replace('\\ap5c', '\\')
+            #         f.write(p + '\n')
+
+            pst = os.getcwd()
+            try:
+                os.chdir(dest_root)
+            except OSError:
+                logger.error("Couldnt find dest_root")
+                shutil.rmtree(tmp)
+                return None, None
+
+            srcpath = BASEDIR.lstrip('/')
+
+            args = [
+                "mksquashfs",
+                srcpath,
+                "/tmp/" + appname + ".xzm",
+                "-comp", cmode,
+                "-no-strip"
+            ]
+            # "-ef tfile"
+
+            # try:
+            result = subprocess.run(
+                args,
+                capture_output=True,
                 text=True
             )
+            # check=True
 
-            all_output = []
-            last_line = ""
+            print(result.stdout.strip())
 
-            stdout = proc.stdout
-            if stdout is None:
-                raise RuntimeError("stdout is None")
-
-            try:
-                for line in stdout:
-
-                    print(last_line)
-
-                    last_line = line.strip()
-                    if "Filename or Selection" in line:
-                        print("Filename or Selection")
-                        uinpt = input().strip()
-                        if uinpt:
-                            if proc.stdin is not None:
-                                proc.stdin.write(uinpt + '\n')
-                                proc.stdin.flush()
-                    else:
-                        all_output.append(line)
-
-            except KeyboardInterrupt:
-                proc.terminate()
-
-            proc.wait()
-            return_code = proc.returncode
-
-            output = ''.join(all_output)
-
-            if return_code != 0:
-                print("ERROR:", output)
-                return
-
-            if "Your module has been created." in output:
-                result = "xzm"
+            if result.returncode == 0:
+                validrlt = True
             else:
-                result = last_line
+                print(f"mksquashfs return_code {result.returncode}")
+                print(result.stderr.strip())
 
-            if "nofiles" not in last_line:
-                print(last_line)
+            # except subprocess.CalledProcessError:
+            #    pass
 
-            return result
-        except Exception as e:
-            msg = f"Error copying files for recentchanges script {script_path} error: {e} {type(e).__name__}"
-            print(msg)
-            logging.error(msg, exc_info=True)
+            os.chdir(pst)
+
+            arrfiles = []
+            with open(f"/tmp/{appname}_xdata", "w") as f:
+                for item in RECENTAPP:
+                    arrfiles.append(os.path.basename(item[1]))  # or strip extns arrfiles.append(name_of(f))
+                    f.write(item[1] + '\n')
+                print(BRAND, file=f)
+
+                # possible sort RECENTAPP ?
+
+                endtm = get_time(sortcomplete, RECENTAPP, start_dt, argone, thetime, f)
+
+                f.write('\n\n')
+
+                r = count_nondirs(os.path.join(basedir, BASEDIR.lstrip('/')))  # system
+                y = len(RECENTAPP)  # copied
+
+                print("Root:", BASEDIR, file=f)
+                print("File count:", y, file=f)
+                print("System count", r, file=f)
+                f.write('\n\n')
+
+                if r > y:
+                    print("Status: Possibly missed base directory. Confirm files or package from root folder", file=f)
+
+                if RSYNCEXCL:
+                    print(file=f)
+                    print("Items filterout from filtered files.", file=f)
+                    print(file=f)
+                    for item in RSYNCEXCL:
+                        tss = item[0].strftime(fmt)
+                        fp = item[1]
+                        f.write(f'{tss} {fp}\n')
+                else:
+                    print("No items filtered out from filter.", file=f)
+
+            # output to terminal selection and Display filenames from RECENTAPP
+
+            if not autooutput:
+                x = len(arrfiles)
+                y = 0
+                for i in arrfiles:
+                    p = y + 1
+                    print(f"{p:2d} {i:<40}\t\t", end="")
+                    y += 1
+                    if y % 2 == 0:
+                        print()
+                    elif y == x:
+                        print()
+                    elif y > 70:
+                        break
+
+                print("Root folder", os.path.basename(BASEDIR.rstrip('/')))
+                print("Filename or Selection")
+                usrslc = input().strip()
+                filename = appname
+                if usrslc:
+                    try:
+                        usrslc = int(usrslc)
+                        print("selected", usrslc)
+                        if x >= usrslc and usrslc > 0:
+                            filename = arrfiles[usrslc - 1]
+                        else:
+                            print()
+                            print("Using default filename.")
+                            filename = appname
+                    except ValueError:
+                        filename = usrslc  # User
+                else:
+                    filename = appname  # Default
+            else:
+                filename = appname
+
+            fn = re.sub(r'(.*)\.[^./]{3,4}$', r'\1', filename).replace(' ', '_')  # fn=$(sed -E 's/(.*)\.[^./]{3,4}$/\1/' <<< "$fn")
+            if fn != appname:
+                try:
+                    shutil.move("/tmp/" + appname + ".xzm", "/tmp/" + fn + ".xzm")
+                    shutil.move("/tmp/" + appname + "_xdata", "/tmp/" + fn + "_xdata")
+                    if os.path.isfile("/tmp/" + appname + "Transferlog"):
+                        shutil.move("/tmp/" + appname + "Transferlog", "/tmp/" + fn + "Transferlog")
+                except Exception as e:
+                    print(f'copy_out func Failed to move {"/tmp/" + appname + "_xdata"} to {"/tmp/" + fn + "_xdata"}: {e}')
+            change_perm("/tmp/" + fn + ".xzm", uid, gid)
+            change_perm("/tmp/" + fn + "_xdata", uid, gid)
+        else:
+            print(f"Root folder: {BASEDIR} was found but file list was empty failed to find root folder")
+    else:
+        print("Could not find a root folder")
+
+    # Cleanup
+    shutil.rmtree(tmp)
+    # shutil.rmtree(atmp)
+
+    return rlt, validrlt
 
 
 # size and owner. smallest size first and alphabetically by owner
@@ -856,17 +1241,16 @@ def tsv_sort_by(row, is_link=False):
     return (owner, size)
 
 
-# An overview of the files for a specified search. stat the file to give feedback if its accessable and
-# not deleted. Magic gives accurate file description by reading file content (alternative to mimetypes which
-# is by extension) cam field indicates changed time as modified time (dt). last modified time is the modified
-# time from the download or copy which could be from 2021 for example. Also by checking the database a copy
-# can also be detected by having the same checksum and a diffrent filename or inode. Sorted by above.
-#
-def build_tsv(sortcomplete, tmpopt, logf, rout, created, escaped_user, outpath, method, fmt):
+def build_tsv(sortcomplete, tmpopt, logf, rout, created, escaped_user, filter_escaped, outpath, method, fmt):
+    '''
+        An overview of the files for a specified search. stat the file to give feedback if its accessable and
+        not deleted. Magic gives accurate file description by reading file content (alternative to mimetypes which
+        is by extension) cam field indicates changed time as modified time (dt). last modified time is the modified
+        time from the download or copy which could be from 2021 for example. Also by checking the database a copy
+        can also be detected by having the same checksum and a diffrent filename or inode. Sorted by above. '''
 
-    if method != "rnt":
-        if logf is tmpopt:
-            sortcomplete = filter_lines_from_list(sortcomplete, escaped_user)
+    if logf is tmpopt:
+        sortcomplete = filter_lines_from_list(sortcomplete, escaped_user, filter_escaped)
 
     tsv_files = []
 
@@ -876,7 +1260,7 @@ def build_tsv(sortcomplete, tmpopt, logf, rout, created, escaped_user, outpath, 
 
         if rout:
             for line in rout:
-                parts = line.strip().split(maxsplit=5)
+                parts = line.split(maxsplit=5)
                 if len(parts) < 6:
                     continue
                 action = parts[0]

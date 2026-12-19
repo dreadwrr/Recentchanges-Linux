@@ -61,6 +61,7 @@ from .pyfunctions import fmt
 from .qtdrivefunctions import get_idx_tables
 from .qtdrivefunctions import parse_systimeche
 from .rntchangesfunctions import change_perm
+from .rntchangesfunctions import display
 from .rntchangesfunctions import name_of
 from .rntchangesfunctions import porteus_linux_check
 from .rntchangesfunctions import set_xdg
@@ -97,7 +98,7 @@ def find_created(appdata_local, dbopt, dbtarget, basedir, user, cache_s, email, 
     ll_level = config_data.ll_level
     moduleNAME = config['paths']['moduleNAME']
 
-    filterout_list, dtype = fill_filterout_list('downloads', appdata_local, basedir, dtype, dbopt, dbtarget, cache_s, gnupg_home, exclDIRS, nogo, filterout_list, None, config, config_data, None, None)
+    filterout_list, dtype = fill_filterout_list('downloads', appdata_local, basedir, dtype, dbopt, dbtarget, cache_s, gnupg_home, exclDIRS, nogo, filterout_list, None, config, config_data, user, uid, gid, None, None)
 
     excluded_paths = [os.path.join(basedir, d) for d in exclDIRS]
     filter_tup = get_filter_tup(filterout_list)
@@ -301,8 +302,8 @@ def find_created(appdata_local, dbopt, dbtarget, basedir, user, cache_s, email, 
                             print(full_path, mod_time)
 
             if t > 0:
-                print(f"RESULT: {temp_f}")
-                # display(dspEDITOR, temp_f, dspPATH, True)  # disabled
+                # print(f"RESULT: {temp_f}")  # disabled
+                display(dspEDITOR, temp_f, dspPATH, True, user=user)
             else:
                 print("No results or no new files found")
         else:
@@ -388,7 +389,7 @@ def index_system(appdata_local, dbopt, dbtarget, basedir, user, cache_s, email, 
     extn_tup, is_noextension, is_shared_library = get_extension_tup(extension)  # set flags
 
     filterout_list, driveTYPE = fill_filterout_list('build', appdata_local, basedir, driveTYPE, dbopt, dbtarget, cache_s, gnupghome, exclDIRS, nogo, filterout_list,
-                                                    extension, config, config_data, is_noextension, is_xzm_profile)
+                                                    extension, config, config_data, user, uid, gid, is_noextension, is_xzm_profile)
 
     excluded_paths = [os.path.join(basedir, d) for d in exclDIRS]
     excluded_paths = get_mount_excludes(basedir, excluded_paths, )  # exclude mount points and change list into set
@@ -512,7 +513,7 @@ def index_system(appdata_local, dbopt, dbtarget, basedir, user, cache_s, email, 
         return 1
 
     # could be pinentry tty or curses and cant prompt for password so refresh the cache as its building
-    # or alternatively keep the password in variable p = get_cipher_key(dbtarget,  user)
+    # or alternatively keep the password in variable k = get_cipher_key(dbtarget,  email, user)
 
     thread = threading.Thread(
         target=refresh_gpg_agent,
@@ -701,7 +702,7 @@ def scan_system(appdata_local, dbopt, dbtarget, basedir, user, cache_s, email, d
 
     if basedir != "/":
         json_file = config_data.json_file
-        driveTYPE = get_drive_type(basedir, driveTYPE, cache_s, json_file)
+        driveTYPE = get_drive_type(basedir, appdata_local, driveTYPE, cache_s, json_file, user, uid, gid)
 
     sys_tables, cache_table, _ = get_idx_tables(basedir, cache_s)
 

@@ -14,14 +14,13 @@ from .logs import init_process_worker
 from .logs import logs_to_queue
 from .logs import logging_worker
 from .pyfunctions import cprint
-from .pyfunctions import fmt
 from .pysql import detect_copy
 from .pysql import increment_f
-# 08/21/2026
+# 12/18/2026
 
 
 # tfile
-def logger_process(results, sys_records, sys_tables, rout, scr, cerr, created, dbopt, ps, p, logger=None):
+def logger_process(results, sys_records, sys_tables, rout, scr, cerr, created, dbopt, ps, k, logger=None):
     # append rout messages to the rout list from hanly
     # if there are sys_records add them to the database sys changes sys_b
     #
@@ -34,7 +33,8 @@ def logger_process(results, sys_records, sys_tables, rout, scr, cerr, created, d
     }
 
     with sqlcipher3.connect(dbopt) as conn:
-        conn.execute(f'PRAGMA key = "x\'{p.hex()}\'"')
+        # conn.execute(f'PRAGMA key = "x\'{p.hex()}\'"')
+        conn.set_key(k)
         c = conn.cursor()
 
         file_messages = {}
@@ -61,34 +61,70 @@ def logger_process(results, sys_records, sys_tables, rout, scr, cerr, created, d
                 if dcp_messages:
 
                     try:
+                        # build map to check if file is a copy of one of the new files first
+                        new_files = {}
+                        for msg in dcp_messages:
+                            if msg is None or len(msg) < 9:
+                                continue
+                            filesize = msg[8]
+                            checks = msg[5]
+                            filepath = msg[1]
+                            if filesize and checks:
+                                fingerprint = (filesize, checks)
+                                new_files.setdefault(fingerprint, []).append(filepath)
+
                         for msg in dcp_messages:
 
-                            if msg is not None and len(msg) > 6:
+                            if msg is not None and len(msg) > 18:
                                 filesize = msg[6]
                                 if filesize:
+
                                     timestamp = msg[0]
                                     filepath = msg[1]
                                     changetime = msg[2]
-                                    inode = msg[3]
-                                    checksum = msg[5]
 
+                                    # y = ap_encode(filepath)
                                     # label = escf_py(filepath)
                                     label = msg[18]
-                                    result = detect_copy(filepath, inode, checksum, sys_tables, c, ps)
-                                    if result:
-                                        rout.append(f'Copy {timestamp} {changetime} {label}')
 
                                     # windows if creation time is greater than modified time it could be a copy, a download or a created file
                                     # this differs from linux that has no creation time but casmod or change as mod can be put instead
                                     # change as modified means it is significant in that it could be a downloaded file with preserved metadata
                                     if label in created:
+                                        # if inode == created[y]:
                                         rout.append(f'Created {timestamp} {changetime} {label}')
+
                                     else:
-                                        # mod_time = timestamp  # if not datetime
-                                        mod_time = timestamp.strftime(fmt)
-                                        # lexographic compare
-                                        if changetime and changetime > mod_time:
-                                            rout.append(f'Casmod {timestamp} {changetime} {label}')
+                                        result = None
+                                        inode = msg[3]
+                                        checks = msg[5]
+
+                                        if checks:
+                                            fingerprint = (filesize, checks)
+
+                                            matches = new_files.get(fingerprint, [])
+                                            matches = [p for p in matches if p != filepath]
+
+                                            if matches:
+                                                result = matches[0]
+                                            # check db
+                                            if not result:
+                                                result = detect_copy(filepath, inode, checks, sys_tables, c, ps)
+
+                                    if result:
+                                        rout.append(f'Copy {timestamp} {changetime} {label}')
+
+                                    # could add too much noise
+                                    # else:
+                                    #     cam = msg[13]
+                                    # # mod_time = timestamp  # if not datetime
+                                    #     from .pyfunctions import fmt
+                                    #     mod_time = timestamp.strftime(fmt)
+
+                                    #     # lexographic compare
+                                    #     # if changetime and changetime > mod_time:
+                                    #     if cam == "y":
+                                    #         rout.append(f'Casmod {timestamp} {changetime} {label}')
 
                             else:
                                 log.debug("Skipping dcp message due to insufficient length: %s", msg)
@@ -124,7 +160,7 @@ def logger_process(results, sys_records, sys_tables, rout, scr, cerr, created, d
                     log.error(em, exc_info=True)
 
 
-def hanly_parallel(drive_type, rout, created, scr, cerr, parsed, id_to_mime, cachermPATTERNS, checksum, cdiag, dbopt, ps, user, logging_values, sys_tables, p, iqt=False, strt=65, endp=90):
+def hanly_parallel(drive_type, rout, created, scr, cerr, parsed, id_to_mime, cachermPATTERNS, checksum, cdiag, dbopt, ps, user, logging_values, sys_tables, k, iqt=False, strt=65, endp=90):
 
     all_results = []
     batch_incr = []
@@ -158,7 +194,7 @@ def hanly_parallel(drive_type, rout, created, scr, cerr, parsed, id_to_mime, cac
         # tlog.start()
 
         init_process_worker(None)
-        all_results, batch_incr, log_entries, csum = hanly(parsed, checksum, cdiag, dbopt, ps, user, logging_values, sys_tables, id_to_mime, cachermPATTERNS, p, show_progress, logger, strt, endp)
+        all_results, batch_incr, log_entries, csum = hanly(parsed, checksum, cdiag, dbopt, ps, user, logging_values, sys_tables, id_to_mime, cachermPATTERNS, k, show_progress, logger, strt, endp)
         # if log_entries:
         #     logs_to_queue(log_entries, log_q)
 
@@ -185,7 +221,7 @@ def hanly_parallel(drive_type, rout, created, scr, cerr, parsed, id_to_mime, cac
             ) as executor:
                 futures = [
                     executor.submit(
-                        hanly, chunk, checksum, cdiag, dbopt, ps, user, logging_values, sys_tables, id_to_mime, cachermPATTERNS, p, show_progress, None, strt, endp
+                        hanly, chunk, checksum, cdiag, dbopt, ps, user, logging_values, sys_tables, id_to_mime, cachermPATTERNS, k, show_progress, None, strt, endp
                     )
                     for chunk in chunks
                 ]
@@ -231,10 +267,10 @@ def hanly_parallel(drive_type, rout, created, scr, cerr, parsed, id_to_mime, cac
 
     print("processing results", flush=True)
     logger = logging.getLogger("HANLYLOGGER")
-    logger_process(all_results, batch_incr, sys_tables, rout, scr, cerr, created, dbopt, ps, p, logger)
-    p = None
+    logger_process(all_results, batch_incr, sys_tables, rout, scr, cerr, created, dbopt, ps, k, logger)
+
     lend = time.perf_counter()
     logger_total_time = lend - end
-
+    k = b'\x00' * len(k)
     gc.collect()
     return csum, ha_total_time, logger_total_time

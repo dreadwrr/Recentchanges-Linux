@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#   Porteus                                                                           08/21/2026
+# entry point for recentchanges.                     v6.8                                                       12/18/2026
 #   recentchanges. Developer buddy      recentchanges/ recentchanges search
 #   Provide ease of pattern finding ie what files to block we can do this a number of ways
 #   1) if a file was there (many as in more than a few) and another search lists them as deleted its either a sys file or not but unwanted nontheless
@@ -24,16 +24,18 @@ import logging
 import os
 import re
 import signal
+import sqlcipher3
 import sys
 import tempfile
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from . import processha
-from .config import load_toml
+from .config import load_j_settings
 from .configfunctions import check_config
 from .configfunctions import find_install
 from .configfunctions import get_config
+from .configfunctions import get_toml
 from .dirwalkerfunctions import get_base_folders
 from .dirwalkerfunctions import get_relavant_mounts
 from .dirwalkerfunctions import MOUNT_FOLDERS
@@ -42,32 +44,40 @@ from .fsearch import process_line
 from .fsearchparallel import process_lines
 from .gpgcrypto import decr_ctime
 from .gpgcrypto import encr_cache
+from .gpgcrypto import get_cipher_key
+from .gpgcrypto import wrap_key
 from .inotifyfunctions import init_recentchanges
 from .logs import setup_logger
+from .pstsrg import move_searches
 from .pstsrg import main as pst_srg
 from .pyfunctions import cache_clear_patterns
 from .pyfunctions import cprint
 from .pyfunctions import fmt
 from .pyfunctions import user_path
+from .pysql import create_db
+from .qtdrivefunctions import get_idx_tables
 from .qtdrivefunctions import setup_drive_cache
 from .recentchangessearchparser import build_parser
 from .rntchangesfunctions import build_tsv
 from .rntchangesfunctions import change_perm
+from .rntchangesfunctions import check_basedir
 from .rntchangesfunctions import check_stop
 from .rntchangesfunctions import clear_logs
 from .rntchangesfunctions import copy_files
+from .rntchangesfunctions import display
 from .rntchangesfunctions import filter_lines_from_list
 from .rntchangesfunctions import filter_output
 from .rntchangesfunctions import find_files
-from .rntchangesfunctions import find_scan
 from .rntchangesfunctions import get_runtime_exclude_list
-from .rntchangesfunctions import hsearch
 from .rntchangesfunctions import logic
 from .rntchangesfunctions import name_of
 from .rntchangesfunctions import porteus_linux_check
 from .rntchangesfunctions import removefile
+from .rntchangesfunctions import resolve_editor
 from .rntchangesfunctions import set_xdg
 from .rntchangesfunctions import time_convert
+from .dirwalkerfunctions import files_search
+from .fsearchscan import process_scan
 
 
 # Globals
@@ -102,7 +112,7 @@ def sighandle(signum, frame):
 
 
 def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None,  dtype=None, dbopt=None, cache_s=None, post_OP=False, gnupg_home=None, xdg_settings=""):
-
+    # t = time.perf_counter()
     # for key, value in os.environ.items():
     #     print(f"{key}={value}")
 
@@ -134,10 +144,13 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
     set_xdg(xdg_settings)
 
     appdata_local = find_install()  # appdata software install aka workdir
-    toml_file, json_file, home_dir, xdg_config, xdg_runtime, xdg_state, usr, uid, gid = get_config(appdata_local, usr, platform="Linux")
-
+    config, toml_file, json_file, home_dir, xdg_config, xdg_runtime, xdg_state, usr, uid, gid = get_config(appdata_local, usr, platform="Linux")
+    if not config:
+        return 1
     script_dir = appdata_local / "scripts"
+
     pst_data = home_dir / ".local" / "share" / "recentchanges"
+    filters_toml = pst_data / "filter.toml"
     flth_frm = pst_data / "flth.csv"  # filter hits
     dbtarget_frm = pst_data / "recent.gpg"
     cache_f_frm = pst_data / "ctimecache.gpg"
@@ -149,15 +162,9 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
     cache_f = str(cache_f_frm)
     cache_s_str = str(cache_s_frm)
 
-    j_settings = {}  # convenience for commandline if basedir other than C:\\ always have available.
-    # if basedir is "/" dont not touch json for speed as its set that way most of the time **
-    config = load_toml(toml_file)
-    if not config:
-        return 1
     feedback = config['analytics']['feedback']
     analytics = config['analytics']['analytics']
-    email = config['backend']['email']
-    # email_name = config['backend']['name']
+    email = config['backend']['email']  # email_name = config['backend']['name']
     cachermPATTERNS = config['backend']['cachermPATTERNS']  # cache clear patterns
     cachermPATTERNS = cache_clear_patterns(usr, cachermPATTERNS)
     checksum = config['diagnostics']['checkSUM']
@@ -167,10 +174,8 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
     supbrwLIST = config['diagnostics']['supbrwLIST']
     suppress = config['diagnostics']['suppress']
     postop = config['diagnostics']['postop']
-    # dspEDITOR = config['display']['dspEDITOR']
-    # if dspEDITOR:
-    #     dspEDITOR = multi_value(dspEDITOR)
-    # dspPATH_frm = config['display']['dspPATH'].rstrip('/')
+    dspEDITOR = config['display']['dspEDITOR']
+    dspPATH_frm = config['display']['dspPATH'].rstrip('/')
     compLVL = config['logs']['compLVL']
     ll_level = config['logs']['logLEVEL']
     root_log_file = config['logs']['rootLOG']
@@ -190,6 +195,17 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
 
     escaped_user = re.escape(usr)
 
+    filters = get_toml(filters_toml, appdata_local, "filter.toml", "filter.toml", "filter", usr, uid, gid)
+    if not filters:
+        return 1
+
+    filter_toml = filters.get("_filter", None)  # _toml
+
+    filter_escaped = [
+        p.replace("\\", "\\\\")
+        for p in filter_toml
+    ]
+
     # suppress browser list in config. regex
     supbrwLIST = [
         p.replace("{{user}}", escaped_user)
@@ -198,8 +214,26 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
 
     # init
 
+    # 12/05/2026
+    ch = "/mnt/live/memory/changes"
+    target = basedir  # added so changes will work with setup_drive_cache. /mnt/live/memory/changes would fail so pass / to it with target instead of basedir
+    has_changes = False
+    if basedir.rstrip('/') == ch:
+        target = '/'
+        has_changes = True
+
+    # convenience for commandline if basedir other than / always have available.
+    # if basedir is "/" dont not touch json for speed as its set that way most of the time **
+    j_settings = {}
+    load_j_settings(basedir, appdata_local, json_file, j_settings, usr, uid, gid, iqt)
+
     if iqt:
-        basedir = drive
+
+        basedir = drive  # original passed from qt
+        # 12/05/2026 change the passed drive to whats in the config file if its /mnt/live/memory/changes
+        if has_changes:
+            basedir = ch
+
         driveTYPE = driveTYPE_frm
         if dtype in ("HDD", "SSD"):
             driveTYPE = dtype
@@ -235,7 +269,7 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
 
         # summary if the drive is unkown its detected and the toml is updated
         cache_s, _, suffix, driveTYPE = setup_drive_cache(
-            basedir, appdata_local, dbopt, dbtarget, json_file, toml_file, cache_s_str, driveTYPE_frm, usr, email, j_settings=j_settings
+            target, appdata_local, dbopt, dbtarget, json_file, toml_file, cache_s_str, driveTYPE_frm, usr, uid, gid, email, j_settings=j_settings
         )
         if not cache_s or not suffix:
             return 1
@@ -275,7 +309,7 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
     tmpopt = []  # filtered from sortcomplete
 
     # NSF
-    complete_1 = []
+    complete_1, complete_2 = [], []
     complete = []  # combined
 
     # Diff file
@@ -284,10 +318,11 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
     rout = []  # actions from ha
 
     cfr = {}  # cache dict
+    p, k = bytearray(), bytearray()
     recentnul = b""  # filepaths `recentchanges`
 
     start = end = cstart = cend = ag = 0
-    validrlt = tmn = filename = search_time = search_paths = None
+    validrlt = tmn = filename = search_time = search_paths = goahead = conn = None
 
     diffrlt = False
     nodiff = False
@@ -295,6 +330,9 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
     flsrh = False
     filtered = False
     valid_data = False
+    return_early = False
+
+    # is_porteus = False
 
     flnm = ""
     parseflnm = ""
@@ -309,8 +347,17 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
     endval = 30
 
     usrDIR = os.path.join(home_dir, "Downloads")
+    # if usr == "root":
+    #     os.makedirs(usrDIR, mode=0o755, exist_ok=True)
     os.makedirs(usrDIR, mode=0o755, exist_ok=True)
 
+    TAIL = []
+
+    # build TAIL. experiment using changes as target for search
+    # basedir = "/mnt/live/memory/changes"
+    basedir, is_porteus = check_basedir(basedir, ch, TAIL, has_changes)
+
+    # basedir = "/"  # original
     F = ["find", basedir, "-xdev"]  # what is on the device
 
     # this will make sure files and directories that are in base of / or /mnt or some other oscure place are listed.
@@ -335,7 +382,7 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
                     prune.append("-o")
             prune += [")", "-prune",  "-o"]
 
-            mounts = get_relavant_mounts(excluded_paths)
+            mounts = get_relavant_mounts(basedir, exclDIRS, excluded_paths)
 
             # build the folders that are searched to output to user
 
@@ -356,10 +403,8 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
             ]
             prune = []
             search_list = []
-    else:
-        xRC = False
-
-    TAIL = ["-not", "-type", "d", "-printf", "%T@ %A@ %C@ %i %M %n %s %u %g %m %p\\0"]
+    # else:
+    #     xRC = False
 
     mmin = []
     cmin = []
@@ -375,6 +420,7 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
         # if not iqt:
         #     is_key, err = iskey(email)
         #     if is_key is False:
+
         #         if not genkey(appdata_local, usr, email, email_name, dbtarget, cache_f, cache_s, flth, tempwork):
         #             print("Failed to generate a gpg key. quitting")
         #             return 1
@@ -382,9 +428,15 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
         #         print(err)
         #         return 1
 
-        cfr = decr_ctime(cache_f, usr, iqt)
+        if argtwo != "--SRC":
+            cfr = decr_ctime(cache_f, usr, iqt)
+        else:
+            checksum = False
+            user_setting['checksum'] = False
+            return_early = True
 
-        start = time.time()
+        start_dt = datetime.now()  # 11/22/2026 added for start of file_creation_log.txt for created dict
+        start = start_dt.timestamp()  # start = time.time()
 
         # make a named tuple to pass less args
         logging_values = (log_file, ll_level, appdata_local, tempwork, scr, cerr, cache_f, cache_s, json_file, gnupg_home)  # append to so pass less args in pstsrg
@@ -396,13 +448,6 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
 
         # load ctime or files created or copied with preserved metadata.
         # if xRC
-        created = init_recentchanges(
-            script_dir, appdata_local, usrDIR, home_dir, tempwork, gnupg_home, cfr, xRC, _time, checksum,
-            usr, moduleNAME, log_file, ll_level, supbrwLIST, algo=checkMETHOD, platform="Linux"
-        )
-
-        # init_recentchanges(script_dir, appdata_local, usrDIR, home_dir, tempwork, gnupg_home, cfr, xRC, _time, checksum,
-        #                     usr, moduleNAME, log_file, ll_level, supbrwLIST, platform="Linux")
 
         if argone != "search":
             thetime = argone
@@ -415,10 +460,10 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
         # search criteria
 
         if thetime != "noarguser":
-            p = 60
+            i = 60
             try:
                 argone = int(thetime)
-                tmn = time_convert(argone, p, 2)
+                tmn = time_convert(argone, i, 3)
                 search_time = tmn
                 search_string = f"files {argone} seconds old or newer"
 
@@ -447,7 +492,7 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
                 ct = int(time.time())
                 frmt = int(os.stat(filename).st_mtime)
                 ag = ct - frmt
-                ag = time_convert(ag, p, 2)
+                ag = time_convert(ag, i, 3)
                 search_time = ag
                 search_string = f"files newer than {filename}"
 
@@ -456,33 +501,21 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
             search_string = "files 5 minutes old or newer"
 
         cprint.cyan(f'Searching for{" filtered" if filtered else ""} {search_string}\n')
-
         if iqt:
             print(f"Progress: {proval}", flush=True)
-
         # sys.stdout.flush()
-
-        # Main search
+        created = []
 
         current_time = datetime.now()
         search_start_dt = (current_time - timedelta(minutes=search_time))
         logger = logging.getLogger("FSEARCH")
 
-        if python:
-            init = True
-
-            recent, complete_1, end, cstart = find_scan(
-                recent, complete_1, init, cfr, search_start_dt, user_setting, logging_values,
-                end, cstart, exclDIRS, excluded_paths, iqt=iqt, logger=logger,
-                strt=proval, endp=endval
-            )
-
-        else:
-
+        # Main search
+        if not python or return_early:
             records = []
             mmin = ["-mmin", f"-{search_time}"]
             cmin = ["-cmin", f"-{search_time}"]
-            current_time = datetime.now()
+            _start = datetime.now()
 
             find_command = F + prune + ["("] + mmin + ["-o"] + cmin + [")"] + TAIL
             if search_list:
@@ -490,16 +523,17 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
                 search_paths = 'Running command:' + ' '.join(["find"] + search_list + ["("] + mmin + ["-o"] + cmin + [")"] + TAIL)
 
             init = True
-            # def find_files(find_command, search_paths, recentnul, feedback):
+
+            # t2 = time.perf_counter()
+            # print(f'elapsed is {t2 - t:.3f}')  # time to get to this point
+
             records, recentnul = find_files(find_command, search_paths, records, recentnul, feedback)
             _end = time.time()
 
             if mounts:
 
-                _start = current_time.timestamp()
-                find_offset = time_convert(_end - _start, 60, 2)
+                find_offset = time_convert(_end - _start, 60, 3)
                 check_stop(stopf)
-
                 mmin = ["-mmin", f"-{search_time + find_offset:.2f}"]
                 cmin = ["-cmin", f"-{search_time + find_offset:.2f}"]
 
@@ -511,12 +545,51 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
             proval += 10
             endval += 30
 
-            if init and checksum:
-                cstart = time.time()
-                cprint.cyan("Running checksum")
+            if checksum:
+                if init:
+                    cstart = time.time()
+                    cprint.cyan("Running checksum")
+
+                # load cache after file search
+                tout_start_dt = (start_dt - timedelta(minutes=search_time))
+                created = init_recentchanges(script_dir, appdata_local, usrDIR, home_dir, tempwork, gnupg_home, cfr, tout_start_dt, xRC, _time, checksum, usr, moduleNAME, log_file, ll_level, supbrwLIST, algo=checkMETHOD, platform="Linux")
 
             recent, complete_1 = process_lines(process_line, records, search_start_dt, 'FSEARCH', user_setting, logging_values, cfr, iqt=iqt, strt=proval, endp=endval)
 
+        # python
+        else:
+            init = True
+
+            # original commented out was find files and hash after reading cache from xrc inotify
+            #
+            # recent, complete_1, end, cstart = find_scan(
+            #     recent, complete_1, init, cfr, search_start_dt, user_setting, logging_values,
+            #     end, cstart, exclDIRS, excluded_paths, iqt=iqt, logger=logger,
+            #     strt=proval, endp=endval
+            # )
+
+            # t2 = time.perf_counter()
+            # print(f'elapsed is {t2 - t:.3f}')  # time to get to this point
+            records, _ = files_search(basedir, search_start_dt, feedback, exclDIRS, excluded_paths=excluded_paths, iqt=iqt, logger=logger, strt=proval, endp=endval)
+            proval += 15
+            end = time.time()
+
+            if records:
+
+                # load cache after file search
+                tout_start_dt = (start_dt - timedelta(minutes=search_time))
+                _, created = init_recentchanges(script_dir, appdata_local, usrDIR, home_dir, tempwork, gnupg_home, cfr, tout_start_dt, xRC, _time, checksum, usr, moduleNAME, log_file, ll_level, supbrwLIST, algo=checkMETHOD, platform="Linux")
+
+                endval += 30
+
+                if init and user_setting['checksum']:
+                    out_text = "Running checksum."
+                    if user_setting['feedback']:
+                        out_text = "\n" + out_text
+                    cprint.cyan(out_text)
+                    cstart = time.time()
+
+                recent, complete = process_lines(process_scan, records, search_start_dt, 'FSEARCH', user_setting, logging_values, cfr, iqt, proval, endval)
         cend = time.time()
 
         sys.stdout.flush()
@@ -543,6 +616,8 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
 
         proval = 60  # current progress
         endval = 90  # next
+
+        complete = complete_1 + complete_2  # nsf append to rout in pstsrg before stat insert
 
         sortcomplete = recent
 
@@ -613,42 +688,78 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
 
         filtered_lines = []
         for entry in sortcomplete:
-            if len(entry) >= 17:
+            if len(entry) > 18:
                 ts_str = entry[0]
-                filepath = entry[18]
-                filtered_lines.append((ts_str, filepath))
+                escf_path = entry[18]
+                filepath = entry[1]
+                filtered_lines.append((ts_str, escf_path, filepath))
 
         tmpopt = filtered_lines  # human readable
         recent = tmpopt[:]
 
         # Apply filter. recent is unfiltered all data to store in db
-        tmpopt = filter_lines_from_list(tmpopt, escaped_user)
+        tmpopt = filter_lines_from_list(tmpopt, escaped_user, filter_escaped)
 
         logf = recent
         if filtered:
             logf = tmpopt
 
+        temp_flnm = f"{moduleNAME}xSystemTmpfiles{argone}.txt"
+
         # Merge/Move old searches
         if sortcomplete:
 
-            # Copy files `recentchanges` and move old searches. if it is not porteus and some how enters bash script it just moves old files.
             if method == 'rnt':
+
                 check_stop(stopf)
 
-                if not iqt and argtwo == "SRC":
-                    res = porteus_linux_check(any_version=True)
-                    if res:
-                        validrlt = copy_files(recent, recentnul, tmpopt, argone, thetime, argtwo, usr, tempwork, archivesrh, autooutput, xzmname, cmode, fmt, script_dir)
+                # if not iqt
+                if "SRC" in argtwo:
+                    if basedir != '/mnt/live/memory/changes':
+                        res = porteus_linux_check(any_version=True)
+                        if res:
+                            is_porteus = True
+
+                    # check
+                    if is_porteus:
+                        root_target, validrlt = copy_files(basedir, sortcomplete, tmpopt, argone, thetime, argtwo, usr, uid, gid, tempwork, autooutput, xzmname, cmode, start_dt, end_dt, range_sec, fmt, script_dir, return_early, logger)
+
+                        if return_early:
+                            if root_target and validrlt:
+                                if iqt:
+                                    print(f"SRC: {root_target}")
+                                else:
+                                    print("Root:", root_target)
+                                return 0
+                            else:
+                                return 1
+                        else:
+
+                            if validrlt:
+                                cprint.cyan("Your module has been created. in /tmp")
+                                # if argtwo == "SRC":
+                                cprint.cyan(f"{filename}.xzm")
+                                # else:
+                                #     cprint.cyan("Total pull range:", endtm)
+                                #     cprint.cyan(chxzm, "including a file manifest") ; print()
+                            else:
+                                cprint.cyan("There were no files to grab.")
+                            print()
+
                     elif res is not None:
-                        print("SRC skipped.")
+                        print("inconclusive if porteus SRC skipped.")
                         # is_porteus = False
                         # else:
                         # validrlt = copy_files(recent, recentnul, tmpopt, argone, thetime, argtwo, usr, tempwork, archivesrh, autooutput, xzmname, cmode, fmt, appdata_local)
+                    # else:
+                    #     print("An error occured in porteus_linux_check")
 
+            sys.stdout.flush()
             oldsort = []
             if flsrh:
                 flnm = f'xNewerThan_{parseflnm}{argone}'
                 flnmdff = f'xDiffFromLast_{parseflnm}{argone}'
+                temp_flnm = f"{moduleNAME}xSystemTmpfiles{parseflnm}{argone}"
             elif argf == "filtered":
                 flnm = f'xFltchanges_{argone}'
                 flnmdff = f'xFltDiffFromLastSearch_{argone}'
@@ -668,19 +779,8 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
                 with open(result_output, 'r') as f:
                     oldsort = f.readlines()
 
-            if not flsrh and argf != "filtered":
-                # try /tmp for previous search
-                if method != "rnt" and not oldsort:
-                    fallback_path = f'/tmp/{moduleNAME}{flnm}'
-                    if os.path.isfile(fallback_path):
-                        with open(fallback_path, 'r') as f:
-                            oldsort = f.readlines()
-
-                # try searches /tmp/moduleNAME_MDY*
-                hsearch(oldsort, '/tmp', moduleNAME, flnm)
-
             # Reset. move old searches
-            validrlt = clear_logs(dirSRC, method, '/tmp', moduleNAME, archivesrh)
+            clear_logs(dirSRC, method, '/tmp', moduleNAME, archivesrh)
 
             target_path = None
 
@@ -688,7 +788,8 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
             # send Temp results to user
             if tmpoutput:
                 # b_argone = '' if parseflnm.endswith('.txt') else str(argone)
-                target_filename = f"{moduleNAME}xSystemTmpfiles{parseflnm}{argone}"
+                # target_filename = f"{moduleNAME}xSystemTmpfiles{parseflnm}{argone}"
+                target_filename = temp_flnm
 
                 target_path = os.path.join(usrDIR, target_filename)
                 with open(target_path, 'w') as dst:
@@ -697,15 +798,70 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
                         fp = entry[1]
                         dst.write(f'{tss} {fp}\n')
 
+            # Send search result sortcomplete to user
+            removefile(result_output)
+            with open(result_output, 'w') as f:
+                for entry in logf:
+                    tss = entry[0].strftime(fmt)
+                    fp = entry[1]
+                    f.write(f'{tss} {fp}\n')
+
+            # 11/07/2026
+            # moved connection from pstsrg to move current search into database before diffing
+            # 07/31/2026
+            # changed to sqlcipher
+
+            # unlock the conn
+
+            sys_tables, _, _ = get_idx_tables(basedir, cache_s)
+
+            if iqt and not os.path.isfile(dbopt):
+                print("recentchangessearch: cant find db unable to continue", dbopt)
+                return 1
+
+            p = get_cipher_key(dbtarget, email, usr)   # email was added
+            if not p:
+                return 1  # key missing or broken
+            k = wrap_key(p)
+            p = b'\x00' * len(p)
+
+            if not iqt:
+                try:
+                    if not os.path.isfile(dbopt):
+                        conn = create_db(dbopt, dbtarget, sys_tables, email, user=usr, action=True, key=k)
+                        change_perm(dbopt, uid, gid, 0o644)
+                        cprint.green('Persistent database created')
+                        goahead = False
+                except Exception as e:
+                    print("Failed to create db:", e)
+                    return 1
+
+            if not conn:
+                try:
+                    conn = sqlcipher3.connect(dbopt)  # conn = create_conn(dbopt, dbtarget, email, key=k)
+                    conn.set_key(k)
+                    conn.execute("PRAGMA foreign_keys = ON")
+                except Exception as e:
+                    print(f'failed with error: {e}')
+                    print()
+                    print("Unable to connect to database and do hybrid analysis")
+                    return 1
+
+            # conn.execute("PRAGMA foreign_keys = ON")  foreign keys set in create_db from create_conn
+            c = conn.cursor()
+
+            if move_searches(c, logf, oldsort, argone, argf, search_start_dt, flsrh, validrlt, archivesrh, fmt):
+                conn.commit()
+
             diff_file = os.path.join(dirSRC, moduleNAME + flnmdff)
 
             # Difference file
             if oldsort:
                 nodiff = True
 
-                clean_oldsort = [line.strip() for line in oldsort]
+                clean_oldsort = [line.rstrip('\n') for line in oldsort if line]
                 clean_logf_set = set(f'{entry[0].strftime(fmt)} {entry[1]}' for entry in logf)
-                difference = [line for line in clean_oldsort if line not in clean_logf_set]
+                difference = [line for line in clean_oldsort if line not in clean_logf_set]  # the files not in this search
 
                 if difference:
                     diffrlt = True
@@ -718,23 +874,13 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
                     # preprocess before db/ha. The differences before ha and then sent to processha after ha
                     processha.isdiff(sortcomplete, absent, rout, diff_file, difference, flsrh, srttime, fmt)
 
-            # Send search result sortcomplete to user
-            removefile(result_output)
-            with open(result_output, 'w') as f:
-                for entry in logf:
-                    tss = entry[0].strftime(fmt)
-                    fp = entry[1]
-                    f.write(f'{tss} {fp}\n')
-
             proval = 65  # - 90%   normal for finishing pstsrg
 
             # file doctrine
             if postop:
                 endval = 85  # adjust 65% - 85%
-
             # if scanIDX:
             #     endval = 80  # adjust 65% - 80%
-
             # if postop and scanIDX:
             #     endval = 75
 
@@ -747,11 +893,12 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
             el2 = cend - cstart
             total_time = el + el2
             total_files = len(sortcomplete)
+
             # Backend
-            # def main(dbopt, dbtarget, xdata, complete, rout, created, cachermPATTERNS, user_setting, logging_values, total_time, total_files, iqt=False, strt=65, endp=90):
+            # def main(dbopt, dbtarget, xdata, complete, rout, created, cachermPATTERNS, user_setting, logging_values, total_time, total_files, sys_tables, goahead, conn, k, iqt=False, strt=65, endp=90):
             dbopt, data = pst_srg(
                 dbopt, dbtarget, sortcomplete, complete, rout, created, cachermPATTERNS, user_setting, logging_values,
-                total_time, total_files, iqt=iqt, strt=proval, endp=endval
+                total_time, total_files, sys_tables, goahead, conn, k, iqt=iqt, strt=proval, endp=endval
             )
             # dbopt return from pst_srg is either path, encr_error, new_profile or None
             proval = endval
@@ -760,6 +907,9 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
             if not dbopt:
                 print("There is a problem in pst_srg no return value. likely database wasnt created, path to database did not exist or permission issue")
                 return 1
+            # if iqt:
+            #     proval += 1
+            #     print(f"Progress: {proval}")  # print +1 for stop request polling Linux *
             # if dbopt and dbopt != "encr_error":
             #     if os.path.isfile(dbtarget):
             #         change_perm(dbtarget, uid, gid, 0o644)
@@ -776,10 +926,10 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
                         print("Hanly total time:", format(ha_total_time, ".3f"), "seconds", "logger:", format(logger_total_time, ".4f"), "seconds")
 
             # Diff output to user
-            processha.processha(rout, absent, diff_file, cerr, flsrh, argf, srttime, escaped_user, supbrwLIST, suppress_browser, suppress)
+            processha.processha(rout, absent, diff_file, cerr, flsrh, argf, srttime, escaped_user, supbrwLIST, filter_escaped, suppress_browser, suppress)
 
             # Filter hits
-            update_filter_csv(recent, flth, escaped_user)
+            update_filter_csv(recent, flth, escaped_user, filter_escaped)
             sys.stdout.flush()
 
             # File doctrine
@@ -789,13 +939,15 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
                 # run_doctrine(appdata_local, usrDIR, sortcomplete, tmpopt, logf, rout, toml_file, escaped_user, method, fmt)
                 # cprint.green(f"File doctrine.tsv created {usrDIR}/{tsv_doc}")
                 # change_perm(outpath, uid, gid)
-                if build_tsv(sortcomplete, tmpopt, logf, rout, created, escaped_user, outpath, method, fmt):
-                    change_perm(outpath, uid, gid)
+                if build_tsv(sortcomplete, tmpopt, logf, rout, created, escaped_user, filter_escaped, outpath, method, fmt):
+                    # change_perm(outpath, uid, gid)
                     cprint.green(f"File doctrine.tsv created {usrDIR}/{tsv_doc}")
+                if os.path.isfile(outpath):
+                    change_perm(outpath, uid, gid)
                 # elif not iqt:
-                    # # update_toml_values({'diagnostics': {'postop': False}}, toml_file)  # if one was already made disable the setting
-                    # config['diagnostics']['postop'] = False
-                    # dump_toml(None, config, toml_file)
+                #     # update_toml_values({'diagnostics': {'postop': False}}, toml_file)  # if one was already made disable the setting
+                #     config['diagnostics']['postop'] = False
+                #     dump_toml(None, config, toml_file)
 
             # Terminal output process scr/cer
 
@@ -834,7 +986,7 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
                     with open(cerr, 'r') as src, open(diff_file, 'a') as dst:
                         dst.write("\ncerr\n")
                         for line in src:
-                            if line.startswith("Warning File"):
+                            if line.startswith("Warning"):
                                 continue
                             dst.write(line)
                     removefile(cerr)
@@ -853,14 +1005,14 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
                 syschg = True
                 change_perm(result_output, uid, gid)  # 0o600
 
-                if iqt:
-                    print(f"RESULT: {result_output}")
-                    # print(result_output)
-                else:
-                    # write search file location to open as non root
-                    with open(file_out, 'w') as f1:
-                        f1.write(result_output)
-                    change_perm(file_out, uid, gid)
+                # if iqt:
+                #    print(f"RESULT: {result_output}")  # alternative wrapper to open text editor
+                # # print(result_output)
+                # else:
+                # # write search file location to open as non root
+                #    with open(file_out, 'w') as f1:
+                #        f1.write(result_output)
+                #    change_perm(file_out, uid, gid)
 
             # Cleanup
             if os.path.isfile(scr):
@@ -874,30 +1026,32 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
         try:
 
             logic(syschg, nodiff, diffrlt, validrlt, thetime, argone, argf, result_output, filename, flsrh, method)  # feedback
-            # display(dspEDITOR, result_output, dspPATH, syschg)  # open text editor? handled in wrapper
+
+            dspEDITOR, dspPATH = resolve_editor(dspEDITOR, dspPATH_frm, toml_file)
+            display(dspEDITOR, result_output, dspPATH, syschg, usr)  # open text editor?
+
+            if analytics:
+
+                print(f'Search took {el:.3f} seconds')
+                if checksum:
+                    print(f'Checksum took {el2:.3f} seconds')
+                print()
+
+                print("Files scanned:", total_files)
+                throughput = total_files / total_time
+                if total_files != 0:
+
+                    output = "Perceived throughput: {:.3f} files per second".format(throughput)
+                    if valid_data:
+                        output += f" Lifetime throughput: {lifetime_throughput:.3f}" if lifetime_throughput else ""
+                    print(output)
+                    if unique_files:
+                        print()
+                        print("Total unique files in logs:", unique_files)
+            print()
 
         except Exception as e:
             print(f"Error in logic or display {type(e).__name__} : {e}")
-
-        if analytics:
-
-            print(f'Search took {el:.3f} seconds')
-            if checksum:
-                print(f'Checksum took {el2:.3f} seconds')
-            print()
-
-            print("Files scanned:", total_files)
-            throughput = total_files / total_time
-            if total_files != 0:
-
-                output = "Perceived throughput: {:.3f} files per second".format(throughput)
-                if valid_data:
-                    output += f" Lifetime throughput: {lifetime_throughput:.3f}" if lifetime_throughput else ""
-                print(output)
-                if unique_files:
-                    print()
-                    print("Total unique files in logs:", unique_files)
-        print()
 
         # removed below to handle scan idx after this script in qt as scanning a profile index from commandline is unecessary hence
         # why its removed from the script. Makes it less complex and its a feature that wouldnt be used because there is a gui

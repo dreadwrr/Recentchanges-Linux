@@ -60,6 +60,7 @@ def process_line(line, checksum, search_start_dt, cache_f, algo="md5", logger=No
     sym = "y" if isinstance(symlink, str) and symlink.startswith("l") else None
 
     mtime_us = normalize_timestamp(mod_time)
+
     if sym != "y" and size and checksum:
 
         if size > CSZE:

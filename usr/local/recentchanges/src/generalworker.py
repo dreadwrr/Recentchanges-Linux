@@ -43,14 +43,18 @@ class GeneralWorker(Worker):
         self.cache_table = None
         self.systimeche = None
 
+        self.cachermPATTERNS = None  # set_cache
+        self.filterhitRESET = None
+
     def set_task(self, cache_s, sys_tables, cache_table, systimeche):
         self.cache_s = cache_s
         self.sys_tables = sys_tables
         self.cache_table = cache_table
         self.systimeche = systimeche
 
-    def set_cache(self, cachermPATTERNS):
+    def set_cache(self, cachermPATTERNS, filterhitRESET):
         self.cachermPATTERNS = cachermPATTERNS
+        self.filterhitRESET = filterhitRESET
 
     def on_timeout(self):
         self.log.emit("Please enter passphrase in terminal")
@@ -96,23 +100,37 @@ class GeneralWorker(Worker):
 
                         if action == "cache":
 
-                            if clear_cache(conn, cur, self.cachermPATTERNS, log_fn=self.log.emit):
-                                rlt = 0
-                                try:
-                                    is_diff = reset_csvliteral(self.flth)
-                                    self.status.emit("Cache cleared")
-                                    if is_diff:
-                                        self.log.emit("Filter hits cleared.")
-                                    x = blank_count(cur)
-                                    if x % 5 == 0:
+                            filter_literal = self.filterhitRESET
+                            cache_patterns = self.cachermPATTERNS
 
-                                        self.log.emit("for resetting filter hits see filter.py")
-                                except Exception as e:
-                                    cm = f'Failed to clear csv: {self.flth} {type(e).__name__} {e}'
-                                    self.status.emit(cm)
-                                    self.log.emit(cm)
+                            if filter_literal is not None and cache_patterns is not None:
+                                if clear_cache(conn, cur, cache_patterns, log_fn=self.log.emit):
+                                    rlt = 0
+                                    try:
+                                        is_diff = reset_csvliteral(self.flth, filter_literal)
+                                        self.status.emit("Cache cleared")
+                                        if is_diff:
+                                            self.log.emit("Filter hits cleared.")
+                                        x = blank_count(cur)
+                                        if x % 5 == 0:
+
+                                            self.log.emit("for resetting filter hits see filter.py")
+                                    except Exception as e:
+                                        cm = f'Failed to clear csv: {self.flth} {type(e).__name__} {e}'
+                                        self.status.emit(cm)
+                                        self.log.emit(cm)
+                                else:
+                                    self.status.emit("Cache clear failed")
                             else:
-                                self.status.emit("Cache clear failed")
+                                missing = []
+                                if filter_literal is None:
+                                    missing.append("filterhitRESET")
+                                if cache_patterns is None:
+                                    missing.append("cachermPATTERNS")
+                                errmsg = f"Missing attribute(s): {', '.join(missing)}"
+
+                                self.status.emit(errmsg)
+                                self.log.emit(errmsg)
 
                         elif action == "sys":
 

@@ -25,7 +25,7 @@ from .pysql import update_cache
 from .qtdrivefunctions import get_idx_tables
 from .qtdrivefunctions import parse_systimeche
 from .rntchangesfunctions import set_xdg
-# 08/21/2026
+# 12/18/2026
 
 
 # functions for find_created index_system and scan_system
@@ -88,8 +88,22 @@ def sync_db(dbopt, dbtarget, user, email, basedir, cache_s, parsedsys, parsedidx
                 # map mime str to an int for database
                 parsed_revised, new_mime_rows, next_mime_id = convert_mime_to_int(parsedsys, mime_hashmap, id_to_mime)
 
-                cur.execute("DELETE FROM scan_entries WHERE basedir = ?", (basedir,))
-                cur.execute("DELETE FROM scans WHERE id NOT IN (SELECT DISTINCT scan_id FROM scan_entries)")
+                # clear old scans for basedir
+                # without using foreign keys
+                # cur.execute("DELETE FROM scan_entries WHERE basedir = ?", (basedir,))
+                # cur.execute("DELETE FROM scans WHERE id NOT IN (SELECT DISTINCT scan_id FROM scan_entries)")
+
+                # 12/18/2026
+                # use foreign keys
+                cur.execute("""
+                    DELETE FROM scans
+                    WHERE id IN (
+                        SELECT DISTINCT scan_id
+                        FROM scan_entries
+                        WHERE basedir = ?
+                    )
+                """, (basedir,))
+
                 cur.executemany(f"""
                     INSERT OR IGNORE INTO {drive_sys_table} (
                         timestamp, filename, changetime, inode, accesstime,

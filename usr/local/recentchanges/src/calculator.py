@@ -12,7 +12,7 @@ from functools import partial
 from pathlib import Path
 from PySide6 import QtWidgets, QtCore, QtGui
 from .ui_calculator import Ui_Form
-# 10/21/2026
+# 12/04/2026
 
 
 def window_message(parent, message, icon_path="./Resources/calculator/48.png", title="Status", default=True):  # ok
@@ -197,6 +197,7 @@ class SCalculator(QtWidgets.QWidget):
 
         # 09/13/2026 added absolute path to images for compatibility
         self.resources = "./Resources"
+
         if self.lclhome:
             if not isinstance(self.lclhome, (Path, str)):
                 raise TypeError("appdata_local must be a str or Path object")
@@ -385,6 +386,8 @@ class SCalculator(QtWidgets.QWidget):
             # self.ui.angleButton.hide()
             # self.ui.mrButton.hide()
             # self.ui.msButton.hide()
+            self.ui.dmsButton.hide()
+            self.ui.degButton.hide()
 
             self.ui.lineEdit.setFixedWidth(445)
             self.resize(445, 600)  # self.adjustSize() #  stretches buttons
@@ -724,6 +727,64 @@ class SCalculator(QtWidgets.QWidget):
             self.text = self.memory
         self.del_locked = False
         self.display_text()
+
+    def format_dms(self):
+        curr_text = self.output.text().replace(",", "")
+        if "." in curr_text:
+            sign = "-" if "-" in curr_text else ""
+            curr_text = abs(float(curr_text))
+            degrees = int(curr_text)
+            rem = (curr_text - degrees) * 60
+            minutes = int(rem)
+            seconds = (rem - minutes) * 60
+            # seconds = round(seconds)
+            # if seconds == 60:
+            #     seconds = 0
+            #     minutes += 1
+            # if minutes == 60:
+            #     minutes = 0
+            #     degrees += 1
+
+            sec_whole = int(seconds)
+            sec_fraction = f"{seconds:.10f}".split(".")[1]
+
+            self.expression.setText(f"dms({curr_text})=")
+            result = f'{sign}{degrees}.{minutes:02d}' + f"{sec_whole:02d}{sec_fraction}"
+
+            self.value = result
+
+            # self.output.setText(self.text)
+            self.text = self.format_number(result)
+            self.result = self.text
+
+            self.after_equals()
+
+            window_message(self, f'{sign}{degrees}°{minutes:02d}\'{seconds:05.2f}"', os.path.join(self.resources, "calculator", "48.png"), "Value", False)
+
+            # # return f"{sign}{degrees}°{minutes:02d}'{seconds:02d}\""
+            # return f'{sign}{degrees}°{minutes:02d}\'{seconds:05.2f}"'
+
+    def dms_to_deg(self):
+        curr_text = self.output.text().replace(",", "")
+        sign = -1 if curr_text.startswith("-") else 1
+        curr_text = abs(float(curr_text))
+        degrees = int(curr_text)
+        rem = (curr_text - degrees) * 100
+        minutes = int(rem)
+        seconds = (rem - minutes) * 100
+
+        self.expression.setText(f"degrees({curr_text})=")
+        result = str(round(sign * (degrees + minutes / 60 + seconds / 3600), 8))
+
+        self.value = result
+
+        # self.output.setText(self.text)
+        self.text = self.format_number(result)
+        self.result = self.text
+
+        self.after_equals()
+
+        # return sign * (degrees + minutes / 60 + seconds / 3600)
 
     def update_font_size(self):
         """ Adjust based on the length of the text """
@@ -1325,11 +1386,6 @@ class SCalculator(QtWidgets.QWidget):
 
             self.expression_text = full_expression + "="
 
-            # show result
-
-            step = "display"
-            self.display_text()
-
             if self.history_view:
 
                 if self.log_level != "DEBUG":
@@ -1338,14 +1394,11 @@ class SCalculator(QtWidgets.QWidget):
 
                 self.logger(self.text + "\n")
 
-            # reset
-            self.ui.negateButton.blockSignals(True)
-            self.ui.negateButton.setChecked(False)
-            self.ui.negateButton.blockSignals(False)
+            # show result
 
-            self.expression_text = ""  # for auto repeat
-            # print(self.preview_log)
-            self.ui.clearButton.setText("AC")
+            step = "display"
+
+            self.after_equals()
 
         except OverflowError:
             self.output.setText(self.ERROR_MSG2)
@@ -1355,6 +1408,21 @@ class SCalculator(QtWidgets.QWidget):
             if self.log_level != "DEBUG":
                 self.logger("expression \n" + resolved_expression)
 
+        self.del_locked = True
+
+    def after_equals(self):
+        self.display_text()
+
+        # reset
+        self.ui.negateButton.blockSignals(True)
+        self.ui.negateButton.setChecked(False)
+        self.ui.negateButton.blockSignals(False)
+
+        self.expression_text = ""  # for auto repeat
+        # print(self.preview_log)
+        self.preview_log = []
+
+        self.ui.clearButton.setText("AC")
         self.del_locked = True
 
     # button logic

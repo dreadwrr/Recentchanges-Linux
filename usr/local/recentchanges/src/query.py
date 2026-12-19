@@ -8,7 +8,6 @@ from collections import Counter
 from datetime import datetime
 from math import sin, cos, atan2, pi
 from pathlib import Path
-from .config import load_toml
 from .configfunctions import find_install
 from .configfunctions import get_config
 from .gpgcrypto import GPGStatus
@@ -20,7 +19,7 @@ from .pyfunctions import is_integer
 from .pyfunctions import parse_datetime
 from .rntchangesfunctions import name_of
 # from .rntchangesfunctions import cprint
-# 10/25/2026
+# 11/27/2026
 
 
 def blank_count(curs):
@@ -100,7 +99,7 @@ def clock_average(rows):
         n += 1
 
     if n == 0 or (sum_sin**2 + sum_cos**2)**0.5 / n < 1e-10:
-        return "N/A"
+        return "N/A", ""
 
     angle = atan2(sum_sin, sum_cos)
     if angle < 0:
@@ -112,7 +111,7 @@ def clock_average(rows):
     minutes = int((avg_seconds % 3600) // 60)
     half = "top of the hour" if minutes < 30 else "bottom of the hour"
 
-    return f"{hours:02d}:{minutes:02d} {half}"
+    return f"{hours:02d}:{minutes:02d}", half
 
 
 def search_times(cur):
@@ -163,8 +162,7 @@ def main(appdata_local=None, home_dir=None, user=None, email=None, reset=None, d
         #     log_fn("Unable to verify gpg in path. Likely path was partially initialized. quitting")
         #     return 1
 
-        toml_file, json_file, home_dir, xdg_config, xdg_runtime, xdg_state, user, uid, gid = get_config(appdata_local, user, platform="Linux")
-        config = load_toml(toml_file)
+        config, toml_file, json_file, home_dir, xdg_config, xdg_runtime, xdg_state, user, uid, gid = get_config(appdata_local, user, platform="Linux")
         if not config:
             return 1
         email = config['backend']['email']
@@ -209,9 +207,11 @@ def main(appdata_local=None, home_dir=None, user=None, email=None, reset=None, d
             if result == GPGStatus.ERR_OK:
 
                 if os.path.isfile(dbopt):
-                    p = get_cipher_key(dbtarget, user=user)
+                    k = get_cipher_key(dbtarget, email, user=user)
                     with sqlcipher3.connect(dbopt) as conn:
-                        conn.execute(f'PRAGMA key = "x\'{p.hex()}\'"')
+                        conn.set_key(k)
+                        k = b'\x00' * len(k)
+                        # conn.execute(f'PRAGMA key = "x\'{p.hex()}\'"')
                         cur = conn.cursor()
                         # optionally run database commands
                         # cur.execute("DELETE FROM logs WHERE filename = ?", ('/home/guest/Downloads/Untitled' ,))
@@ -236,18 +236,18 @@ def main(appdata_local=None, home_dir=None, user=None, email=None, reset=None, d
                             WHERE accesstime IS NOT NULL;
                         """)
                         rows = cur.fetchall()
-                        avg_atime = clock_average(rows)
+                        avg_atime, _ = clock_average(rows)
                         log_fn(f'Average access time: {avg_atime}')
 
                         # average time user searches
                         rows = search_times(cur)
-                        avg_search = clock_average(rows)
-                        log_fn(f'Average time of file searches: {avg_search}')
+                        avg_search, half = clock_average(rows)
+                        log_fn(f'Average time of file searches: {avg_search} {half}')
 
                         # average file modified time
                         # cur.execute("SELECT strftime('%s', timestamp) FROM logs")
                         # rows = cur.fetchall()
-                        # avg_mtime = clock_average(rows)
+                        # avg_mtime, _ = clock_average(rows)
                         # log_fn(f'Average time of file activity: {avg_mtime}')
                         # end Search time area
                         cnt = blank_count(cur)
@@ -322,7 +322,8 @@ def main(appdata_local=None, home_dir=None, user=None, email=None, reset=None, d
                                 for id, count in top_5_mimes:
                                     mime_ = id_to_mime.get(id, {})
                                     if not mime_:
-                                        mime_type = "changed couldnt read"
+                                        # mime_type = "changed couldnt read"
+                                        continue
                                     else:
                                         mime_type = mime_.get("mime")  # mime_id = mime_hashmap.get(mime, {}).get("id")
                                     log_fn(f"{count} {mime_type}")
@@ -335,7 +336,7 @@ def main(appdata_local=None, home_dir=None, user=None, email=None, reset=None, d
                         log_fn(ctext)
                         for directory, count in top_3_directories:
                             log_fn(f'{count}: {directory}')
-                        log_fn("")
+                        # log_fn("")
                         # cur.execute("SELECT filename FROM logs WHERE TRIM(filename) != ''")  # common file 5 # original
                         # filenames = [row[0] for row in cur.fetchall()]  # end='' prevents extra newlines # original
                         top_5_modified = dexec(cur, 'Modified', 5)

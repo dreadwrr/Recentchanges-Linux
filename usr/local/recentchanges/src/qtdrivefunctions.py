@@ -8,7 +8,6 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication
 from .dirwalkerfunctions import get_config_data
 from .config import dump_j_settings
-from .config import get_json_settings
 from .config import set_json_settings
 from .config import update_dict
 from .config import update_toml_values
@@ -17,6 +16,7 @@ from .pysql import clear_conn
 from .pysql import create_conn
 from .pysql import table_exists
 from .qtfunctions import window_prompt
+from .rntchangesfunctions import change_perm
 from .rntchangesfunctions import name_of
 from .rntchangesfunctions import set_xdg
 
@@ -304,7 +304,7 @@ def current_drive_type_model_check(base_dir="/"):
         return None
 
 
-def setup_drive_settings(basedir, key, driveTYPE, toml_file, user_json=None, j_settings=None, idx_drive=False, lclapp_data=None):
+def setup_drive_settings(basedir, key, driveTYPE, uid, gid, toml_file, user_json=None, j_settings=None, idx_drive=False, lclapp_data=None):
     '''
         check by model type, pnp description or rotation. if not run read test fall back to write test. if all fails set to HDD.
         user can set in config file config.toml for basedir. user can set in usrprofile.toml for index drive.
@@ -342,36 +342,20 @@ def setup_drive_settings(basedir, key, driveTYPE, toml_file, user_json=None, j_s
             dump_j_settings(j_settings, user_json)
         elif key:
             set_json_settings({"idx_suffix": device_name, "parent_device": parent_device, "mount_of_index": basedir, "drive_id_model": drive_id_model, "model_type": model_type, "drive_type": drive_type}, drive=key, filepath=user_json)
-
+        change_perm(user_json, uid, gid)
     print(f"model {drive_id_model}")
     print(f"model_type {model_type}")
     print(f"drive_type {drive_type}")
     return drive_type
 
 
-def get_cache_files(basedir, dbopt, dbtarget, cache_s, json_file, user, email, j_settings=None, partuuid=None, iqt=False):
+def get_cache_files(basedir, dbopt, dbtarget, cache_s, json_file, user, email, j_settings, partuuid=None, iqt=False):
 
     suffix = basedir
     cache_file = None
     systimeche = None
 
-    # qt gui initial load json
-    # this avoids loading json unnecessarily for commandline if basedir is "/"
-    # which is what it would be set to m ost of the time
-
-    if isinstance(j_settings, dict) and not j_settings:  # iqt
-        jdata = get_json_settings(None, None, json_file)
-        j_settings.update(jdata)
-
     if basedir != "/":
-
-        # command line
-        if not iqt:
-            if j_settings is None:
-                j_settings = get_json_settings(None, None, json_file)  # original left for legacy
-            elif not j_settings:
-                jdata = get_json_settings(None, None, json_file)
-                j_settings.update(jdata)
 
         basedir = basedir.rstrip('/')
         if not os.path.exists(basedir):
@@ -498,7 +482,7 @@ def get_cache_files(basedir, dbopt, dbtarget, cache_s, json_file, user, email, j
     return cache_file, systimeche, suffix
 
 
-def setup_drive_cache(basedir, appdata_local, dbopt, dbtarget, json_file, toml_file, cache_s, driveTYPE, usr, email, j_settings=None, partuuid=None, iqt=False):
+def setup_drive_cache(basedir, appdata_local, dbopt, dbtarget, json_file, toml_file, cache_s, driveTYPE, usr, uid, gid, email, j_settings, partuuid=None, iqt=False):
 
     if driveTYPE:
         if driveTYPE.lower() not in ('hdd', 'ssd'):
@@ -524,7 +508,7 @@ def setup_drive_cache(basedir, appdata_local, dbopt, dbtarget, json_file, toml_f
             print("saved drive type doesnt match config.toml. using", driveTYPE, "update config.toml if this doesnt match the drive")
         return cache_s, systimeche, suffix, driveTYPE
 
-    driveTYPE = setup_drive_settings(basedir, suffix, driveTYPE, toml_file, json_file, j_settings, False, appdata_local)
+    driveTYPE = setup_drive_settings(basedir, suffix, driveTYPE, uid, gid, toml_file, json_file, j_settings, False, appdata_local)
     if driveTYPE is None:
         print(f"An error occured set SSD or HDD in {toml_file} for {basedir}")
         return None, None, None, None

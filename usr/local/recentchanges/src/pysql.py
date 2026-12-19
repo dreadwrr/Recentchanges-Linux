@@ -1,9 +1,10 @@
-import os
 import sqlcipher3
 import sqlite3
 import traceback
-from .gpgkeymanagement import create_cipher_key
 from .gpgcrypto import get_cipher_key
+from .gpgcrypto import wrap_key
+# 12/18/2026
+
 
 COLUMNS = [
     'timestamp TEXT',
@@ -24,6 +25,44 @@ COLUMNS = [
     'lastmodified TEXT',
     'hardlinks INTEGER'
 ]
+
+
+def create_search_tables(c):
+
+    sql = """
+        CREATE TABLE IF NOT EXISTS searches (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            searchtime TEXT,
+            thetime TEXT,
+            argf BOOLEAN
+        )
+    """
+    c.execute(sql)
+
+    columns = [
+        'id INTEGER PRIMARY KEY',
+        'search_id INTEGER',
+        'timestamp TEXT',
+        'filename TEXT',
+        'casmod TEXT',
+        '''FOREIGN KEY (search_id) REFERENCES searches(id)
+            ON DELETE CASCADE'''
+    ]
+
+    col_str = ',\n      '.join(columns)
+
+    sql = f'''
+    CREATE TABLE IF NOT EXISTS prev_searches (
+        {col_str}
+    )
+    '''
+
+    c.execute(sql)
+    c.execute('CREATE INDEX IF NOT EXISTS idx_search_id ON prev_searches(search_id)')
+# unique_columns = ('search_id', 'timestamp', 'filename')
+# unique_str = ', '.join(unique_columns)
+# {col_str},
+# UNIQUE({unique_str})
 
 
 def create_logs_table(c, unique_columns, add_column=None):
@@ -57,6 +96,8 @@ def create_logs_table(c, unique_columns, add_column=None):
     c.execute(f'{sql} idx_logs_filename ON logs (filename)')
     # c.execute(f'{sql} idx_logs_checksum_filename ON logs (checksum, filename)')
     c.execute(f'{sql} idx_logs_collision ON logs (checksum, filesize, filename)')
+
+    create_search_tables(c)
 
 
 def create_sys_variant(c, table_name, columns, unique_columns):
@@ -92,7 +133,9 @@ def create_scan_tables(c):
         'basedir TEXT',
         *COLUMNS,
         'count INTEGER',
-        'mtime_us INTEGER'
+        'mtime_us INTEGER',
+        '''FOREIGN KEY (scan_id) REFERENCES scans(id)
+            ON DELETE CASCADE'''
     ]
 
     col_str = ',\n      '.join(columns)
@@ -152,26 +195,36 @@ def create_table_cache(c, table, unique_columns):
 
 def create_conn(database, key_file, email, user=None, key=None):
 
+    p = bytearray(32)
+
     if not key:
-        if not os.path.isfile(key_file):
-            create_cipher_key(key_file, email)
-        p = get_cipher_key(key_file, user)
+        p = get_cipher_key(key_file, email, user)  # email was added
+        k = wrap_key(p)
     else:
-        p = key
-    if p:
+        k = key
+
+    if k:
+
+        p[:] = b'\x00' * len(p)
         conn = sqlcipher3.connect(database)
-        conn.execute(f'PRAGMA key = "x\'{p.hex()}\'"')
-        p = None
+        conn.set_key(k)
+        conn.execute("PRAGMA foreign_keys = ON")
+        k[:] = b'\x00' * len(k)
+
+        # conn.execute(f'PRAGMA key = "x\'{p.hex()}\'"')
+        # conn.set_key(f"x'{p.hex()}'")
+        # conn.set_key(b"x'" + p.hex().encode() + b"'")
+        # p = None
         return conn
     else:
         raise RuntimeError("Find out why not decrypting. If unable to fix call: recentchanges reset  . unable to decrypt file:", key_file)
 
 
-def create_db(database, key_file, sys_tables, email, user=None, action=None):
+def create_db(database, key_file, sys_tables, email, user=None, action=None, key=None):
 
     print('Initializing database...')
 
-    conn = create_conn(database, key_file, email, user=user)
+    conn = create_conn(database, key_file, email, user=user, key=key)
 
     c = conn.cursor()
 
@@ -454,9 +507,20 @@ def clear_sys_profile(conn, cur, basedir, sys_tables, cache_table, systimeche, l
             cur.execute(f"DROP TABLE IF EXISTS {tbl}")
 
         # 06/15/2026 remove scan history for the profile
+        # without using foreign keys
+        # cur.execute("DELETE FROM scan_entries WHERE basedir = ?", (basedir,))
+        # cur.execute("DELETE FROM scans WHERE id NOT IN (SELECT DISTINCT scan_id FROM scan_entries)")
 
-        cur.execute("DELETE FROM scan_entries WHERE basedir = ?", (basedir,))
-        cur.execute("DELETE FROM scans WHERE id NOT IN (SELECT DISTINCT scan_id FROM scan_entries)")
+        # 12/18/2026
+        # use foreign keys
+        cur.execute("""
+            DELETE FROM scans
+            WHERE id IN (
+                SELECT DISTINCT scan_id
+                FROM scan_entries
+                WHERE basedir = ?
+            )
+        """, (basedir,))
 
         conn.commit()
         # for tbl in (del_tables):
@@ -592,7 +656,7 @@ def rmv_table(table, conn, cur, quiet=False):
     return False
 
 
-def collision_check(xdata, cerr, sys_tables, c, ps):
+def collision_check(xdata, modified, cerr, sys_tables, c, ps):
     reported = set()
     csum = False
     if not xdata:
@@ -608,7 +672,10 @@ def collision_check(xdata, cerr, sys_tables, c, ps):
         if not (filename and file_hash and file_size):
             continue
 
-        current_rows.add((filename, file_hash, file_size))
+        action = modified.get(filename)
+
+        if action in ("Replaced", "Modified"):
+            current_rows.add((filename, file_hash, file_size))
 
     if not current_rows:
         return False
@@ -680,11 +747,9 @@ def collision(cursor, is_sys, sys_tables=None):
     """ used for collision function in pyfunctions """
     if is_sys:
         tables = ['logs'] + list(sys_tables or [])
-
         union_sql = " UNION ALL ".join([
             f"SELECT filename, checksum, filesize FROM {t} WHERE checksum IS NOT NULL" for t in tables
         ])
-
         query = f"""
             WITH combined AS (
                 {union_sql}
@@ -697,7 +762,6 @@ def collision(cursor, is_sys, sys_tables=None):
             AND a.filesize != b.filesize
             ORDER BY a.checksum, a.filename
         """
-
     else:
         query = """
             SELECT a.filename, b.filename, a.checksum, a.filesize, b.filesize
@@ -930,8 +994,8 @@ def get_lifetime_throughput(c):
 
 
 def clear_conn(conn, cur):
-    if cur and conn is None:
-        print("Warning: cursor exists with no connection")
+    # if cur and conn is None:
+    #     print("Warning: cursor exists with no connection")
     for obj, name in ((cur, "cursor"), (conn, "connection")):
         try:
             if obj:

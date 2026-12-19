@@ -7,14 +7,15 @@ from src.logs import emit_log
 from src.logs import write_log
 from src.fileops import calculate_checksum
 from src.fileops import set_stat
+from src.fileops import goahead
 from src.fsearchfunctions import file_owner
 from src.fsearchfunctions import normalize_timestamp
 from src.inotifyfunctions import drop_pid
 from src.inotifyfunctions import process_kill
-from src.pyfunctions import ap_encode
 from src.pyfunctions import epoch_to_date
 from src.pyfunctions import epoch_to_str
 from src.pyfunctions import escf_py
+from src.pyfunctions import escf_to_ap
 from src.pyfunctions import fmt
 SENTINEL = None
 DEBUG = False  # switch to serial so more rudimentary operation and added verbosity to print out in key areas so can debug the core for stable operation
@@ -40,7 +41,7 @@ def file_lineout(payload, lockfile, logger):
     # try:
     #     fcntl.flock(lock_fd, fcntl.LOCK_EX)
     #     lock_ = True
-    if checks and size and size > CSZE:
+    if checks and size:  # and size > CSZE: # 11/22/2026
         os.makedirs(cdir, mode=0o700, exist_ok=True)
         with open(CACHE_F, 'a') as f:
             f.write(cache_data + '\n')
@@ -99,11 +100,12 @@ def log_lineout(log_q, logger, path, status, message):
     return is_error
 
 
-def get_specs(action, entry, path, output_file, CACHE_F, cdir, lockfile, algo, created_seen, log_q, logger):
+def get_specs(action, entry, path, path_rel, output_file, CACHE_F, cdir, lockfile, algo, created_seen, log_q, logger):
 
     sym = cam = last_modified = None
 
-    stat_info = get_stat(entry, log_q, logger=logger)
+    stat_info = goahead(path_rel, log_q, logger=logger)  # stat_info = get_stat(entry, log_q, logger=logger)
+
     if not stat_info:
         return
 
@@ -116,7 +118,7 @@ def get_specs(action, entry, path, output_file, CACHE_F, cdir, lockfile, algo, c
     mtime = epoch_to_date(m_epoch)
     ctime = epoch_to_date(c_epoch)
     if mtime is None:
-        return log_lineout(log_q, logger, path, "Error", f"Warning mt is null on input to get_specs skipped {path}")
+        return log_lineout(log_q, logger, path_rel, "Error", f"Warning mt is null on input to get_specs skipped {path_rel}")
 
     size = stat_info.st_size
 
@@ -140,7 +142,7 @@ def get_specs(action, entry, path, output_file, CACHE_F, cdir, lockfile, algo, c
 
     if sym != "y":
 
-        owner, group = file_owner(path, stat_info, log_q, logger=logger)
+        owner, group = file_owner(path_rel, stat_info, log_q, logger=logger)
 
         m_time = mtime.strftime(fmt)
         c_time = ctime.strftime(fmt)
@@ -151,14 +153,14 @@ def get_specs(action, entry, path, output_file, CACHE_F, cdir, lockfile, algo, c
 
         # or can be used for debug output line = ', '.join(map(str, file_info)) and would have to be updated after set_stat
 
-        checks, entropy, mime, file_dt, file_us, file_st, status = calculate_checksum(path, mtime, mtime_us, inode, size, algo=algo, retry=2, cacheable=True, log_q=log_q, logger=logger)
+        checks, entropy, mime, file_dt, file_us, file_st, status = calculate_checksum(path_rel, mtime, mtime_us, inode, size, algo=algo, retry=2, cacheable=True, log_q=log_q, logger=logger)
 
         if checks is not None:  # if status in ("Returned", "Retried"):
             if status == "Retried":
                 # returns date time objs to refresh stats. if inode changed checks set to None and rejected
                 checks, mtime, st, mtime_us, ctime, inode, size = set_stat(file_info, checks, file_dt, file_st, file_us, inode, log_q, logger=logger)
                 if mtime is None:
-                    return log_lineout(log_q, logger, path, "Error", "get_specs Retried mtime was None skipping")
+                    return log_lineout(log_q, logger, path_rel, "Error", "get_specs Retried mtime was None skipping")
 
                 m_time = mtime.strftime(fmt)
                 c_time = ctime.strftime(fmt) if ctime else None
@@ -166,14 +168,14 @@ def get_specs(action, entry, path, output_file, CACHE_F, cdir, lockfile, algo, c
                 c_epoch = ctime.timestamp() if ctime else None
 
         elif status == "Nosuchfile":
-            return log_lineout(log_q, logger, path, status, "get_specs file not found while calculating checksum")
+            return log_lineout(log_q, logger, path_rel, status, "get_specs file not found while calculating checksum")
 
         # status in ("Returned", "Retried", "Changed"):
         if status == "Changed":
-            emit_log("DEBUG", f"get_specs was unable to hash in calculate_checksum checksum set to None file {path}", log_q, logger=logger)
+            emit_log("DEBUG", f"get_specs was unable to hash in calculate_checksum checksum set to None file {path_rel}", log_q, logger=logger)
         if ctime:
             if ctime < mtime:
-                emit_log("DEBUG", f"get_specs itime {c_epoch} and mtime {m_epoch} , ctime was < mtime file has since been modified {path}", log_q, logger=logger)
+                emit_log("DEBUG", f"get_specs itime {c_epoch} and mtime {m_epoch} , ctime was < mtime file has since been modified {path_rel}", log_q, logger=logger)
 
             elif ctime > mtime:
                 cam = "y"
@@ -187,14 +189,14 @@ def get_specs(action, entry, path, output_file, CACHE_F, cdir, lockfile, algo, c
 
         emit_log("DEBUG", f"change time: {c_epoch} and mtime: {m_epoch} , get_specs passed processed line", log_q, logger=logger)
 
-        z = escf_py(path)  # for out_str for more basic encoding
-        y = ap_encode(path)  # use also for out_str so matches file_creation_log or tout
+        path = escf_py(path_rel)  # for out_str for more basic encoding
+        y = escf_to_ap(path)  # ap_encode(path)
 
-        # get proper formatting - printf '%s|%s|%s\t%s\t%s\n' "$inode" "$size" "$mtime" "$checksum" "$path" >> "$cache_file"  # uptcache from pblk on cache
+        # get proper formatting - printf '%s|%s|%s\t%s\t%s\t%s\t%s\t%s\n' "$inode" "$size" "$mtime" "$checksum" "entropy" "mime" "timestamp" "$path" >> "$cache_file"  # uptcache from pblk on cache
         #
         #                                              timestamp   mtime_us
         # the check in this app uses - checksum|size|modified_time|modified_ep|root
-        out_str = f"{inode}|{size}|{mtime_us}\t{checks}\t{entropy}\t{mime}\t{z}"
+        out_str = f"{inode}|{size}|{mtime_us}\t{checks}\t{entropy}\t{mime}\t{mtime.strftime(fmt)}\t{path}"
 
         #
         # always write to output_file so can diagnose
@@ -248,14 +250,14 @@ def shandle(action, event, entry, path, start_time, created_seen, log_q, logger)
     # the unusual. maybe some other app? creation event write partial in place -> move event dest but dest isnt in created_seen src is.
     if src in created_seen:
 
-        del created_seen[src]
-
+        created_seen.pop(src, None)  # del created_seen[src]
         emit_log("DEBUG", f"handle_file {action} unusual src was in created_seen on move after created file. src: {src} dest or file: {path}", log_q, logger=logger)
 
     # firefox and others normal for downloaded file. creation event makes final file src 0 bytes -> writes a partial -> move event dest atomic with full file
     elif path in created_seen:
 
-        del created_seen[path]
+        # del created_seen[path]
+        created_seen.pop(path, None)
 
     else:
         # does it look like a creation event?

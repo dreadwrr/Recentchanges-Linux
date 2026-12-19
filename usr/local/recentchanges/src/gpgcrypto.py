@@ -4,6 +4,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import traceback
 from enum import IntEnum
 from io import StringIO
@@ -20,28 +21,86 @@ class GPGStatus(IntEnum):
     BAD_PASSPHRASE = 1004
 
 
-# # dec mem
-# def decrm(src: str, user=None) -> str | None:
-    # # user = None
-    # cmd = set_cmd(user)
-    # cmd += ["gpg", "--decrypt", src]
-    # ret = subprocess.run(cmd, stdout=subprocess.PIPE)
-    # if ret.returncode != 0:
-    #     return None
-    # return ret.stdout.decode("utf-8")
-def get_cipher_key(src: str, user=None) -> str | None:
+HEX = b"0123456789abcdef"
+
+
+def set_cmd(user):
+    cmd = []
+    if user:
+        if user != 'root':
+            cmd += ["sudo", "-u", user]
+    return cmd
+
+
+def wrap_key(p: bytearray) -> bytearray:
+    '''
+        convert the raw 32 byte stored cipher key to a 64 byte hex key for sqlcipher blob notation x'' (3 bytes).
+        The final key being 67 bytes. This allows bypassing KDF and sqlcipher accepts it as the full key.
+    '''
+    k = bytearray(b"x'") + bytearray(2 * len(p)) + bytearray(b"'")
+    for i, b in enumerate(p):
+        k[2 + 2*i] = HEX[b >> 4]  # shift higher bits to lower
+        k[3 + 2*i] = HEX[b & 15]  # mask lower bits
+    return k
+
+
+def get_cipher_key(src: str, r_email: str, user=None) -> bytearray | None:
     """ return raw 32 bytes """
-    # try:
-    cmd = set_cmd(user)
-    cmd += ["gpg", "--quiet", "--decrypt", src]
-    ret = subprocess.run(cmd, stdout=subprocess.PIPE)  # , capture_output=True, check=True
-    if ret.returncode != 0:
+    try:
+        buf = bytearray(32)
+
+        if not os.path.isfile(src):
+            buf = create_cipher_key(src, r_email, user)
+        else:
+            # original
+            # result = subprocess.run(['gpg', '--decrypt', src], capture_output=True, check=True)
+            # return bytearray(result.stdout)  # return result.stdout
+
+            view = memoryview(buf)
+
+            oversized = False
+            n = 0
+
+            with tempfile.TemporaryFile() as err_file:
+                cmd = set_cmd(user)
+                cmd += ['gpg', '--quiet', '--decrypt', src]
+                p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err_file, bufsize=0)  # stderr=subprocess.PIPE
+
+                while n < 32 and (r := p.stdout.readinto(view[n:])):
+                    n += r
+
+                if n == 32 and p.stdout.read(1):
+                    oversized = True
+                    print("[ERROR] decrypted key exceeds 32 bytes")
+                    p.terminate()
+
+                p.stdout.close()
+                # err = p.stderr.read()
+                # p.stderr.close()
+
+                rc = p.wait()
+                err_file.seek(0)
+                err = err_file.read()
+
+            if rc or n != 32 or oversized:
+                buf[:] = b'\00' * len(buf)
+                raise subprocess.CalledProcessError(p.returncode, p.args, stderr=err)
+
+        return buf
+
+    except subprocess.CalledProcessError as e:
+        err_msg = e.stderr.decode().strip() if e.stderr else str(e)
+        print(f"[ERROR] could not get cipher key: {err_msg}")
         return None
-    return ret.stdout
-    # except subprocess.CalledProcessError as e:
-    #     err_msg = e.stderr.decode().strip() if e.stderr else str(e)
-    #     print(f"[ERROR] could not get cipher key: {err_msg}")
-    #     return None
+
+
+def create_cipher_key(opt, r_email, user=None):
+    cipher_key = os.urandom(32)  # random 256-bit
+    cmd = set_cmd(user)
+    cmd += ['gpg', '-e', '-r', r_email, '-o', opt]
+    subprocess.run(cmd, input=cipher_key, check=True)
+
+    return bytearray(cipher_key)
 
 
 def encr_cache(cfr, cache_f, email, user, compLVL):
@@ -67,14 +126,6 @@ def encr_sys_cache(dir_data, cache_s, email, user=None):
     if encrm(ctarget, cache_s, email, user=user, no_compression=False, armor=False):
         return True
     return False
-
-
-def set_cmd(user):
-    cmd = []
-    if user:
-        if user != 'root':
-            cmd += ["sudo", "-u", user]
-    return cmd
 
 
 # enc mem
@@ -105,6 +156,15 @@ def encrm(c_data: str, opt: str, r_email: str, user=None, no_compression=False, 
     return False
 
 
+# # dec mem
+# def decrm(src: str, user=None) -> str | None:
+    # # user = None
+    # cmd = set_cmd(user)
+    # cmd += ["gpg", "--decrypt", src]
+    # ret = subprocess.run(cmd, stdout=subprocess.PIPE)
+    # if ret.returncode != 0:
+    #     return None
+    # return ret.stdout.decode("utf-8")
 # dec mem
 def decrm(src: str, user=None) -> str | None:
     # user = None

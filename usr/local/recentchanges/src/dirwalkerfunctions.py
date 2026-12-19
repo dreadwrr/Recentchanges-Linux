@@ -3,14 +3,12 @@ import logging
 import os
 import stat
 import sys
-import time
 from dataclasses import dataclass
 from datetime import datetime
 from io import StringIO
 from pathlib import Path
 from typing import Dict
-from .config import get_json_settings
-from .config import load_toml
+from .config import load_j_settings
 from .configfunctions import get_config
 from .fileops import calculate_checksum
 from .fileops import find_dir_link_target
@@ -26,7 +24,7 @@ from .pyfunctions import epoch_to_date
 from .pyfunctions import epoch_to_str
 from .pyfunctions import fmt
 from .pyfunctions import user_path
-# 10/25/2026
+# 11/27/2026
 
 # Globals
 MOUNT_FOLDERS = ("mnt",  "media")  # list any other base mount folders here. these could have files or files in folders that are not mount points
@@ -62,9 +60,7 @@ def get_config_data(appdata_local, usr):
         read the config for dirwalker to avoid passing too many arguments
         return configs files toml, json and log file
         if the user is root return a root log file to avoid permission errors if user switches back to user '''
-    toml_file, json_file, home_dir, _, xdg_runtime, xdg_state, usr, uid, gid = get_config(appdata_local, usr, platform="Linux")  # xdg_config, xdg_state
-
-    config = load_toml(toml_file)
+    config, toml_file, json_file, home_dir, _, xdg_runtime, xdg_state, usr, uid, gid = get_config(appdata_local, usr, platform="Linux")  # xdg_config, xdg_state
     if not config:
         sys.exit(1)
     exclDIRS = user_path(config['search']['exclDIRS'], usr)
@@ -177,7 +173,7 @@ def none_if_empty(value):
 # see MOUNTS_INCLUDE for relavent mount folders like /var /usr /home
 
 
-def get_relavant_mounts(excluded_paths):
+def get_relavant_mounts(basedir, exclDIRS, excluded_paths):
     """ used by find -xdev to cover common mounts like /home or /var/lib/containers that it would miss """
 
     # first attempt but mounts in aufs doesnt parse correctly
@@ -225,16 +221,21 @@ def get_relavant_mounts(excluded_paths):
 
     mounts = []
     # find any mounts such as /home /var /usr from MOUNTS_INCLUDE
-    for t in targets:
-        if not any(t == p or t.startswith(p + "/") for p in MOUNTS_INCLUDE):
-            continue
-        if t in excluded_paths:
-            continue
-        # skip if already an existing parent
-        if any(t.startswith(m + "/") or t == m for m in mounts):
-            continue
+    if targets:
+        excludes = excluded_paths
+        # if its searching changes
+        if basedir != "/":
+            excludes = [os.path.join("/", d) for d in exclDIRS]  # rebuild so excludes match in system root /
+        for t in targets:
+            if not any(t == p or t.startswith(p + "/") for p in MOUNTS_INCLUDE):
+                continue
+            if t in excludes:
+                continue
+            # skip if already an existing parent
+            if any(t.startswith(m + "/") or t == m for m in mounts):
+                continue
 
-        mounts.append(t)
+            mounts.append(t)
     return mounts
 
 
@@ -309,10 +310,13 @@ def get_base_folders(basedir, excluded_paths):
     return base_folders, c
 
 
-def get_drive_type(basedir, driveTYPE, cache_s, json_file):
+def get_drive_type(basedir, appdata_local, driveTYPE, cache_s, json_file, user, uid, gid):
     from .qtdrivefunctions import parse_systimeche
     _, suffix = parse_systimeche(basedir, cache_s)
-    di = get_json_settings(None, suffix, json_file) or {}
+
+    iqt = True
+    di = {}
+    load_j_settings(basedir, appdata_local, json_file, di, user, uid, gid, iqt)
     dtype = di.get("drive_type")
     if dtype in ("HDD", "SSD"):
         return dtype
@@ -323,7 +327,7 @@ def get_drive_type(basedir, driveTYPE, cache_s, json_file):
 
 def refresh_gpg_agent(user, email, dbtarget):
     while True:
-        time.sleep(30)
+        # time.sleep(30)
         res = start_user_agent(user, email, dbtarget)
         if res != GPGStatus.ERR_OK:
             # GPGStatus.NO_PINENTRY no ioctl or pin entry <-- because its a seperate process
@@ -345,22 +349,23 @@ def refresh_gpg_agent(user, email, dbtarget):
 #         logging.debug(f"get_dir_mtime from {locale} access denied indexing directory on {dirpath}: {e}")
 #         return None, None, None
 
-# class ErrorHandler:
-#     """ currently not used. for os.walk """
-#     def __init__(self, logger=None):
-#         self.logger = logger if logger else logging
 
-#     def __call__(self, list_error):
-#         if isinstance(list_error, PermissionError):
-#             self.logger.debug(
-#                 "os.walk Permission denied: %s, skipping...",
-#                 getattr(list_error, "filename", None)
-#             )
-#         elif isinstance(list_error, OSError):
-#             self.logger.debug("os.walk Error accessing in a root folder: %s", list_error)
-#         else:
-#             self.logger.debug("os.walk Unexpected error: %s", list_error)
-#             raise list_error
+class ErrorHandler:
+    """ for os.walk """
+    def __init__(self, logger=None):
+        self.logger = logger if logger else logging
+
+    def __call__(self, error):
+        if isinstance(error, PermissionError):
+            self.logger.debug(
+                "os.walk Permission denied: %s, skipping...",
+                getattr(error, "filename", None)
+            )
+        elif isinstance(error, OSError):
+            self.logger.debug("os.walk Error accessing in a root folder: %s", error)
+        else:
+            self.logger.debug("os.walk Unexpected error: %s", error)
+            raise error
 
 
 def files_search(base_dir, search_start_dt, feedback, exclDIRS: list, excluded_paths=None, filename=None, extension=None, mode=None, iqt=False, logger=None, strt=0, endp=100):
@@ -641,7 +646,7 @@ def scan_files(basedir, layer, xzm_obj, is_exec, is_sym, logger):
 
             with os.scandir(root) as entries:
                 relative = os.path.relpath(root, layer)
-                base = os.path.join(basedir, relative)
+                base = "/" if relative == "." else os.path.join(basedir, relative)  # 12/05/2026 from base = os.path.join(basedir, relative)
                 for entry in entries:
 
                     path = entry.path
@@ -1119,7 +1124,7 @@ def check_specified_paths(basedir, configured_paths, list_name, suppress=False):
     return tuple(paths), exists
 
 
-def fill_filterout_list(action, appdata_local, basedir, driveTYPE, dbopt, dbtarget, cache_s, gnupghome, exclDIRS, nogo, filterout_list, extension, config, config_data, is_noextension, is_xzm_profile):
+def fill_filterout_list(action, appdata_local, basedir, driveTYPE, dbopt, dbtarget, cache_s, gnupghome, exclDIRS, nogo, filterout_list, extension, config, config_data, user, uid, gid, is_noextension, is_xzm_profile):
     """ handle inclusions. build exclusions for index_system and find_created. if drive != C:\\ get drivetype from usrprofile.json
         return filterout_list and drivetype """
 
@@ -1211,7 +1216,7 @@ def fill_filterout_list(action, appdata_local, basedir, driveTYPE, dbopt, dbtarg
         else:
             # use drive type stored for basedir != "/"
             json_file = config_data.json_file
-            driveTYPE = get_drive_type(basedir, driveTYPE, cache_s, json_file)
+            driveTYPE = get_drive_type(basedir, appdata_local, driveTYPE, cache_s, json_file, user, uid, gid)
     else:
         RuntimeError("invalid action", action)
 

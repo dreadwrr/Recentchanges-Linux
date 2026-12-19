@@ -15,6 +15,7 @@ class ProcessHandler(QObject):
     log = Signal(str)
     error = Signal(str)
     status = Signal(str)
+    src_root = Signal(str)
     complete = Signal(int, int)
 
     def __init__(self, lclhome, xdg_runtime, xdg_state, dblabel_text, use_polkit=True):
@@ -64,6 +65,7 @@ class ProcessHandler(QObject):
         self.analytics = None  # process duration display
         self.st_time = 0  # .
         self.result_path = None  # result path from stdout
+        self.root_folder_path = None  # src path from stdout
         self._stdout_buffer = ""
         self.gpg_thread = None
         self.gpg_worker = None
@@ -243,9 +245,11 @@ class ProcessHandler(QObject):
 
         if exit_code == 0:
 
-            if self.dspEDITOR and self.result_path:
+            # if self.dspEDITOR and self.result_path:
+            #     display(self.dspEDITOR, self.result_path, self.dspPATH, True)  # open text editor?
 
-                display(self.dspEDITOR, self.result_path, self.dspPATH, True)  # open text editor?
+            if self.root_folder_path:
+                self.src_root.emit(self.root_folder_path)
 
             if self.analytics:  # powershell scripts
                 el = time.time() - self.st_time
@@ -286,9 +290,12 @@ class ProcessHandler(QObject):
 
             self.handle_progress(line)
 
-        elif line.startswith("RESULT:") and self.result_path is None:
-            self.result_path = line.split(":", 1)[1].strip()
-
+        #  alternative to opening text editor
+        # elif line.startswith("RESULT:") and self.result_path is None:
+        #     self.result_path = line.split(":", 1)[1].strip()
+        # root folder from --SRC tag
+        elif line.startswith("SRC:") and self.root_folder_path is None:
+            self.root_folder_path = line.split(":", 1)[1].strip()
         else:
             # if line.strip():
             self.log.emit(line)
