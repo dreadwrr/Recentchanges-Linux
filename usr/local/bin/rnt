@@ -1,3 +1,9 @@
-#!/usr/bin/env bash
-#      recentchanges search        filtered     recentchanges v5.0
-/usr/local/bin/recentchanges "$@" "inv"
+#!/bin/sh
+#      recentchanges search        filtered     recentchanges v6.8
+
+#CONFIG_FILE=$( sed -n 's/.*app_install="\([^"]*\)".*/\1/p' $CONFIG_FILE)
+#CONFIG_FILE=$( grep -Fm 1 "app_install=" "$CONFIG_FILE" | awk -F'"' '{print $2}')
+# or
+CONFIG_FILE="/usr/local/bin/recentchanges" ; [ ! -f "$CONFIG_FILE" ] && { echo "missing config file set CONFIG_FILE= in $SCRIPT_PATH/filteredsearch" ; exit 1 ; }
+"$CONFIG_FILE" "$@" "inv"  # /usr/local/bin/recentchanges
+
