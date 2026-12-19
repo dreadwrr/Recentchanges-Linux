@@ -14,7 +14,7 @@ import queue as queue_mod
 from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon, QMenu
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QIcon, QPixmap
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 from src.dirwalkerfunctions import MOUNT_FOLDERS
@@ -372,7 +372,7 @@ class WatchdogService:
             self.handler.log_queue = None
 
 class TrayApp:
-    def __init__(self, service, pid_file, _time, logger):
+    def __init__(self, service, pid_file, _time, icon, logger):
         self.service = service
         self.pid_file = pid_file
         self._time = _time
@@ -393,8 +393,8 @@ class TrayApp:
         self.running = False
 
         self.tray = QSystemTrayIcon()
-        icon_path = os.path.join(Path(os.path.dirname(__file__)).parent, "Resources", "recentchanges.png")
-        self.tray.setIcon(QIcon(icon_path))
+        
+        self.tray.setIcon(icon)
 
         self.menu = QMenu()
 
@@ -523,8 +523,17 @@ def main(appdata_local, home_dir, output_file, CACHE_F, cdir, pid_file, lockfile
             supbrwLIST,
             logger
         )
+        d = os.environ.get("APPIMAGE")
+        if d:
+            appdata_local = os.path.dirname(d)
+        icon_path = os.path.join(appdata_local, "Resources", "recentchanges.png")  # os.path.join(Path(__file__).parent.parent, "Resources", "recentchanges.png")
+        with open("/home/guest/parser", "w") as f:
+            f.write(icon_path)
 
-        tray = TrayApp(service, pid_file, _time, logger)
+
+        icon_pixmap = QPixmap(str(icon_path))
+        icon = QIcon(icon_pixmap)
+        tray = TrayApp(service, pid_file, _time, icon, logger)
 
         # This can be commented out. But if an exception happens write it to a file and quit Watchdog this is to
         # indicate that there is problem with the code.
