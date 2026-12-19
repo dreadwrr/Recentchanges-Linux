@@ -1,9 +1,4 @@
-Testing for update 6.8 which will feature: <br>
-appimage build <br>
-updated hybrid analysis <br>
-store and encrypt previous searches in database <br>
-new DMS and <->DEG buttons for calculator <br>
-new optimizations and bash launcher script <br><br>
+updated repo with 6.8 and testing appimage <br><br>
 
 version 6.6.0.0 <br>
 Last updated: 10/26/2026 <br>
