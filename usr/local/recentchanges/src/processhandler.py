@@ -245,8 +245,8 @@ class ProcessHandler(QObject):
 
         if exit_code == 0:
 
-            # if self.dspEDITOR and self.result_path:
-            #     display(self.dspEDITOR, self.result_path, self.dspPATH, True)  # open text editor?
+            if self.dspEDITOR and self.result_path:
+                display(self.dspEDITOR, self.result_path, self.dspPATH, True)  # open text editor?
 
             if self.root_folder_path:
                 self.src_root.emit(self.root_folder_path)
@@ -291,8 +291,8 @@ class ProcessHandler(QObject):
             self.handle_progress(line)
 
         #  alternative to opening text editor
-        # elif line.startswith("RESULT:") and self.result_path is None:
-        #     self.result_path = line.split(":", 1)[1].strip()
+        elif line.startswith("RESULT:") and self.result_path is None:
+            self.result_path = line.split(":", 1)[1].strip()
         # root folder from --SRC tag
         elif line.startswith("SRC:") and self.root_folder_path is None:
             self.root_folder_path = line.split(":", 1)[1].strip()

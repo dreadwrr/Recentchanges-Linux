@@ -1005,8 +1005,8 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
                 syschg = True
                 change_perm(result_output, uid, gid)  # 0o600
 
-                # if iqt:
-                #    print(f"RESULT: {result_output}")  # alternative wrapper to open text editor
+                if iqt:
+                    print(f"RESULT: {result_output}")  # alternative wrapper to open text editor
                 # # print(result_output)
                 # else:
                 # # write search file location to open as non root
@@ -1027,8 +1027,9 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
 
             logic(syschg, nodiff, diffrlt, validrlt, thetime, argone, argf, result_output, filename, flsrh, method)  # feedback
 
-            dspEDITOR, dspPATH = resolve_editor(dspEDITOR, dspPATH_frm, toml_file)
-            display(dspEDITOR, result_output, dspPATH, syschg, usr)  # open text editor?
+            if not iqt:
+                dspEDITOR, dspPATH = resolve_editor(dspEDITOR, dspPATH_frm, toml_file)
+                display(dspEDITOR, result_output, dspPATH, syschg, usr)  # open text editor?
 
             if analytics:
 

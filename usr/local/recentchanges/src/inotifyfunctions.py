@@ -146,18 +146,18 @@ def strup(script_dir, script, appdata_local, home_dir, inotify_creation_file, CA
 
     dispatch = sys.executable
     app = str(appdata_local / "main.py")
+    script_path = os.path.join(script_dir, script)
 
     is_pyinstall = False
 
     if app_image:
         app = app_image
+        dispatch = []
     elif getattr(sys, "frozen", False) or "__compiled__" in globals():
         is_pyinstall = True
-        dispatch = Path(sys.argv[0]).resolve()
-
-    script_path = os.path.join(script_dir, script)
-
-    args = [
+        dispatch = str(Path(sys.argv[0]).resolve())
+    
+    args += [
         script,
         script_path,
         str(appdata_local),
@@ -190,9 +190,12 @@ def strup(script_dir, script, appdata_local, home_dir, inotify_creation_file, CA
     try:
         script_dir = os.path.dirname(script_path)
 
-        kwargs = {"cwd": script_dir}
+        kwargs = {}
+        # kwargs = {"cwd": script_dir}
 
-        cmd = [dispatch] + args
+        cmd = args
+        if dispatch:
+            cmd = [dispatch] + args
 
         if platform == "windows":
             kwargs["creationflags"] = (
@@ -214,6 +217,7 @@ def strup(script_dir, script, appdata_local, home_dir, inotify_creation_file, CA
 
         # so qt doesnt hang
         else:
+
             subprocess.Popen(
                 cmd,
                 stdout=subprocess.DEVNULL,

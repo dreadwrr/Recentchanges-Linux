@@ -17,7 +17,7 @@ from .config import load_toml
 # app location if files are moved to a src or separate directory its the one below it
 def find_install():
     if os.environ.get("APPDIR"):
-        return Path(os.environ["APPDIR"]) / "usr/bin"
+        return Path(os.environ["APPDIR"]) / "usr" / "bin"
     if getattr(sys, "frozen", False) or "__compiled__" in globals():
         return Path(sys.argv[0]).resolve().parent
     return Path(__file__).resolve().parent.parent

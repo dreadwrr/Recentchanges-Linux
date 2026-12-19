@@ -108,6 +108,8 @@ def get_specs(action, entry, path, path_rel, output_file, CACHE_F, cdir, lockfil
 
     if not stat_info:
         return
+    if stat_info == "Nosuchfile":
+        return log_lineout(log_q, logger, path_rel, stat_info, "get_specs file not found during stat goahead")
 
     m_epoch = stat_info.st_mtime
 

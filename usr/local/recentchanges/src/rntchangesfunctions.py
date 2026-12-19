@@ -186,6 +186,8 @@ def logic(syschg, nodiff, diffrlt, validrlt, thetime, argone, argf, result_outpu
         cprint.green('Nothing in the sys diff file. That is the results themselves are true.')
 
 
+#env = os.environ.copy()
+#print(env)
 # dspEDITOR can be disabled and results opened in bash wrapper /opt/developerbuddy/recentchanges to not run query or editor as root **
 # open text editor   # Resource leaks   wait() commun
 def display(dspEDITOR, filepath, dspPATH, syschg, user=None):
@@ -200,6 +202,7 @@ def display(dspEDITOR, filepath, dspPATH, syschg, user=None):
         try:
             cmd = set_cmd(user)
             cmd += [dspPATH, filepath]
+
             subprocess.Popen(cmd, start_new_session=True)  # , shell=True windows **
         except Exception as e:
             print(f"{dspEDITOR} failed. Try setting abs editor path (dspPATH). Error: {e}")
