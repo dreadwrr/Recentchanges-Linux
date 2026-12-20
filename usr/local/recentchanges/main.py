@@ -291,7 +291,8 @@ class MainWindow(QMainWindow):
 
         # 11/26/2026 update to support appimage
         # os.makedirs(pst_data, mode=0o755, exist_ok=True)
-        filters = get_toml(self.filter_file, appdata_local, "filter.toml", "filter.toml", "filter", usr, uid, gid)
+        default_filter = appdata_local / "config" / "filter.toml"
+        filters = get_toml(self.filter_file, default_filter, "filter.toml", "filter", usr, uid, gid, platform="Linux")
         if not filters:
             raise FileNotFoundError(f"{os.path.join(appdata_local, "config", "filter.toml")} not found")
         filterhitRESET = filters.get("filterhitRESET", None)  # _toml
