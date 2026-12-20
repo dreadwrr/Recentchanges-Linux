@@ -186,8 +186,8 @@ def logic(syschg, nodiff, diffrlt, validrlt, thetime, argone, argf, result_outpu
         cprint.green('Nothing in the sys diff file. That is the results themselves are true.')
 
 
-#env = os.environ.copy()
-#print(env)
+# env = os.environ.copy()
+# print(env)
 # dspEDITOR can be disabled and results opened in bash wrapper /opt/developerbuddy/recentchanges to not run query or editor as root **
 # open text editor   # Resource leaks   wait() commun
 def display(dspEDITOR, filepath, dspPATH, syschg, user=None):
@@ -1041,10 +1041,12 @@ def copy_files(basedir, sortcomplete, tmpopt, argone, thetime, argtwo, usr, uid,
             errs.append(msg)
 
     if errs:
+        removefile("/tmp/" + appname + "Transferlog")
         with open("/tmp/" + appname + "Transferlog", "w") as f:
             for e in errs:
                 f.write(e + '\n')
             print(BRAND, file=f)
+        change_perm("/tmp/" + appname + "Transferlog", uid, gid)
 
     BASEDIR = valid_program(usr, SVFOLDERS)
     if BASEDIR == "/":

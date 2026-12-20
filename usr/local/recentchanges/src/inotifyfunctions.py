@@ -140,24 +140,23 @@ def strup(script_dir, script, appdata_local, home_dir, inotify_creation_file, CA
         shell_command = f"bash -c {shlex.quote(command)}"
         return [terminal, "-e", shell_command]
 
-    args = []
-
     app_image = os.environ.get("APPIMAGE")
 
-    dispatch = sys.executable
     app = str(appdata_local / "main.py")
+
     script_path = os.path.join(script_dir, script)
 
     is_pyinstall = False
 
+    dispatch = sys.executable
     if app_image:
         app = app_image
         dispatch = []
     elif getattr(sys, "frozen", False) or "__compiled__" in globals():
         is_pyinstall = True
         dispatch = str(Path(sys.argv[0]).resolve())
-    
-    args += [
+
+    args = [
         script,
         script_path,
         str(appdata_local),
@@ -203,6 +202,9 @@ def strup(script_dir, script, appdata_local, home_dir, inotify_creation_file, CA
                 if debug_mode else
                 subprocess.CREATE_NEW_PROCESS_GROUP
             )
+
+            subprocess.Popen(cmd, **kwargs)
+
         else:
             kwargs["start_new_session"] = True
             if debug_mode:
@@ -210,20 +212,20 @@ def strup(script_dir, script, appdata_local, home_dir, inotify_creation_file, CA
                 if terminal:
                     cmd = build_terminal_cmd(terminal, cmd)
 
-        # print(cmd)
+            # print(cmd)
 
-        if debug_mode:
-            subprocess.Popen(cmd, **kwargs)
+            if debug_mode:
+                subprocess.Popen(cmd, **kwargs)
 
-        # so qt doesnt hang
-        else:
+            # so qt doesnt hang
+            else:
 
-            subprocess.Popen(
-                cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                **kwargs
-            )
+                subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    **kwargs
+                )
 
         logger.debug("strup completed successfully")
         return True
@@ -369,7 +371,6 @@ def parselog(file, checksum, logger):
             entropy = to_float_or_not(entropy, "entropy", line, logger) if checksum else entropy
             filesize = to_int_or_not(sze, "filesize", line, logger) if checksum else sze
             usec = to_int_or_not(us, "usec", line, logger) if checksum else us
-            hardlink_count = to_int_or_not(hardlink, "hardlink_count", line, logger) if checksum else hardlink
 
             if not checksum:
                 cam = checks

@@ -90,7 +90,7 @@ def update_toml_setting(keyName, settingName, newValue, filePath):
 
 
 # json mem
-def load_j_settings(basedir, appdata_local, json_file, j_settings, user, uid, gid, iqt):
+def load_j_settings(basedir, appdata_local, json_file, j_settings, user, uid=None, gid=None, platform="Linux", iqt=True):
     '''
         qt gui and command line initial load json
         this avoids loading json unnecessarily for commandline if basedir is "/" which is what it would be set to most of the time '''
@@ -102,7 +102,7 @@ def load_j_settings(basedir, appdata_local, json_file, j_settings, user, uid, gi
             jdata = get_json_settings(None, None, json_file)
             if jdata is False:
                 jdata = {}
-            if user != "root" and json_file.is_file():
+            if platform == "Linux" and user != "root" and json_file.is_file():
                 os.chown(json_file, uid, gid)
             j_settings.update(jdata)
         else:

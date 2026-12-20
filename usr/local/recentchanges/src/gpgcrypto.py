@@ -343,7 +343,9 @@ def test_gpg_agent(email):
     return result.returncode == 0
 
 
-def parse_gpg_agent_conf(gnupg_home) -> dict[str, Any]:
+def parse_gpg_agent_conf(gnupg_home, home_dir) -> dict[str, Any]:
+    if not gnupg_home:
+        gnupg_home = home_dir / ".gnupg"
 
     conf = gnupg_home / "gpg-agent.conf"
     opts = {}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# entry point for recentchanges.                     v6.8                                                       12/18/2026
+# entry point for recentchanges.                     v6.8                                                       12/19/2026
 #   recentchanges. Developer buddy      recentchanges/ recentchanges search
 #   Provide ease of pattern finding ie what files to block we can do this a number of ways
 #   1) if a file was there (many as in more than a few) and another search lists them as deleted its either a sys file or not but unwanted nontheless
@@ -225,7 +225,7 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
     # convenience for commandline if basedir other than / always have available.
     # if basedir is "/" dont not touch json for speed as its set that way most of the time **
     j_settings = {}
-    load_j_settings(basedir, appdata_local, json_file, j_settings, usr, uid, gid, iqt)
+    load_j_settings(basedir, appdata_local, json_file, j_settings, usr, uid, gid, platform="Linux", iqt=False)
 
     if iqt:
 
@@ -552,7 +552,7 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
 
                 # load cache after file search
                 tout_start_dt = (start_dt - timedelta(minutes=search_time))
-                created = init_recentchanges(script_dir, appdata_local, usrDIR, home_dir, tempwork, gnupg_home, cfr, tout_start_dt, xRC, _time, checksum, usr, moduleNAME, log_file, ll_level, supbrwLIST, algo=checkMETHOD, platform="Linux")
+                _, created = init_recentchanges(script_dir, appdata_local, usrDIR, home_dir, tempwork, gnupg_home, cfr, tout_start_dt, xRC, _time, checksum, usr, moduleNAME, log_file, ll_level, supbrwLIST, algo=checkMETHOD, platform="Linux")
 
             recent, complete_1 = process_lines(process_line, records, search_start_dt, 'FSEARCH', user_setting, logging_values, cfr, iqt=iqt, strt=proval, endp=endval)
 

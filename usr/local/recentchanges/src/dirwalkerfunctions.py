@@ -316,7 +316,7 @@ def get_drive_type(basedir, appdata_local, driveTYPE, cache_s, json_file, user, 
 
     iqt = True
     di = {}
-    load_j_settings(basedir, appdata_local, json_file, di, user, uid, gid, iqt)
+    load_j_settings(basedir, appdata_local, json_file, di, user, uid, gid, platform="Linux", iqt=iqt)
     dtype = di.get("drive_type")
     if dtype in ("HDD", "SSD"):
         return dtype

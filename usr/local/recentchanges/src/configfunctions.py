@@ -200,14 +200,15 @@ def get_xdg_runtime(uid):
 
 def get_config(appdata_local=None, user=None, platform="Windows"):
     """ user configuration location """
-    config_copy = "config (copy).toml"
-    json_copy = "usrprofile (copy).json"
 
     if not appdata_local:
         appdata_local = find_install()
+    config_copy = "config (copy).toml"
     config_home = appdata_local / "config"
     default_conf = config_home / config_copy
-    default_json = config_home / json_copy
+
+    # json_copy = "usrprofile (copy).json"
+    # default_json = config_home / json_copy
 
     if platform.lower() == "windows":
         if not user:
@@ -216,20 +217,11 @@ def get_config(appdata_local=None, user=None, platform="Windows"):
         toml_file = config_home / "config.toml"
         json_file = config_home / "usrprofile.json"
 
-        toml_missing = not toml_file.is_file()
-        json_missing = not json_file.is_file()
+        config = get_toml(toml_file, default_conf, "config.toml", "configuration", user, first_time_setup=True, platform="windows")
 
-        if toml_missing and default_conf.is_file():
-            shutil.copy(default_conf, toml_file)
-
-        if json_missing and default_json.is_file():
-            shutil.copy(default_json, json_file)
-
-        # ensure_default_utils()  #  first time setup
-
-        if toml_file.is_file():
-            return toml_file, json_file, user
-        raise FileNotFoundError(f"Unable to find config.toml config file in {config_home}")
+        return config, toml_file, json_file, user
+        # if not config and not toml_file.is_file():
+        #   raise FileNotFoundError(f"Unable to find config.toml config file in {config_home}")
 
     if platform.lower() == "linux":
 
@@ -257,13 +249,13 @@ def get_config(appdata_local=None, user=None, platform="Windows"):
         toml_file = config_local / "config.toml"
         json_file = config_local / "usrprofile.json"
 
-        config = get_toml(toml_file, appdata_local, config_copy, "config.toml", "configuration", user, uid, gid, first_time_setup=True)
+        config = get_toml(toml_file, default_conf, "config.toml", "configuration", user, uid, gid, first_time_setup=True, platform="linux")
 
         xdg_runtime = get_xdg_runtime(uid)
         return config, toml_file, json_file, home_dir, xdg_config, xdg_runtime, xdg_state, user, uid, gid
 
 
-def get_toml(toml_file: Path, appdata_local: Path, default_file: str, config_name: str, name: str, user: str, uid: int, gid: int, first_time_setup=False) -> tomlkit.TOMLDocument | bool | None:
+def get_toml(toml_file: Path, default_toml: Path, config_name: str, name: str, user: str, uid: int | None = None, gid: int | None = None, first_time_setup=False, platform="windows") -> tomlkit.TOMLDocument | bool | None:
     '''
         if the toml is not found copy default and try again '''
     config = load_toml(toml_file)
@@ -271,11 +263,10 @@ def get_toml(toml_file: Path, appdata_local: Path, default_file: str, config_nam
     if config is False:
         if first_time_setup:
             ensure_default_utils()  # if config file is missing its a good time to check for first time setup or requirements
-        default_toml = appdata_local / "config" / default_file
         if default_toml.is_file():
             shutil.copy(default_toml, toml_file)
             config = load_toml(toml_file)
-            if user != "root":
+            if platform == "linux" and user != "root":
                 if os.path.isfile(toml_file):
                     os.chown(toml_file, uid, gid)
         else:
