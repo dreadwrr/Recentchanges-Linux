@@ -693,8 +693,9 @@ def load_file_manager(lclhome, popPATH=None):
     if not fm:
         print("No default file manager found. set FILE_MANAGER qtfunctions.py")
         return None
-
+    # or
     # get default or user set file manager returns empty string if unsuccesful
+    # pip package show-in-file-manager==1.1.8
     # import showinfm
     # fm = showinfm.valid_file_manager()
     # if not fm:
