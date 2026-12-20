@@ -46,6 +46,7 @@ for file in "$home_dir/recent.gpg" "$home_dir/ctimecache.gpg" "$home_dir"/systim
 done
 }
 generatekey() {
+    [ -z "$name" ] && echo "check config parse in setup_exports gpg name missing quitting" && exit 1
     # 5.1 porteus   GPG 2.x+ generate key but if 5.01 may not have GPG2
     local xopt=$(mktemp -d /tmp/tmpda.XXXXXX)
     # if command -v gpg2 >/dev/null 2>&1 || gpg --version | grep -qiE "gnupg.*2|\(GnuPG\) 2"; then
@@ -152,20 +153,33 @@ setup_exports() {
     LAUNCHED_NON_ROOT=$USR
     CMD_LINE="1"
     checkxdg "$XDG_RUNTIME_DIR" $USR
-    
 
-    email=$( grep -Fm 1 "email = " "$tomlf" | awk -F'"' '{print $2}')
-    name=$( grep -Fm 1 "name = " "$tomlf" | awk -F'"' '{print $2}')
+    # result=$(awk -F'"' '/^(email|name)[[:space:]]*=/ {print $2; if (/^name/) exit}' "$tomlf")
+#IFS='
+#'
+    #set -f
+    #set -- $result
+    #email=$1
+    #name=$2
+    #unset IFS
+    # or
+    #email=$(printf '%s\n' "$result" | awk 'NR==1')
+    #name=$(printf '%s\n' "$result" | awk 'NR==2')
 
-    #while IFS= read -r x || [ -n "$x" ]; do
-    #    [[ -z "$x" || "$x" == \#* || "$x" == \[* ]] && continue  # || "$x" == [[:space:]]* # skip unnecessary lines
-    #    case "$x" in
-    #        email*)     email=${x#*\"}; email=${email%%\"*} ;;
-    #        name*)      name=${x#*\"}; name=${name%%\"*} ;;
-    #        dspEDITOR*) dspEDITOR=${x#*\"}; dspEDITOR=${dspEDITOR%%\"*} ;;
-    #        dspPATH*)   dspPATH=${x#*\"}; dspPATH=${dspPATH%%\"*} ;;
-    #    esac
-    #done < $tomlf
+    #
+    #email=$( grep -Fm 1 "email = " "$tomlf" | awk -F'"' '{print $2}')
+    #name=$( grep -Fm 1 "name = " "$tomlf" | awk -F'"' '{print $2}')
+    # or
+    while IFS= read -r x || [ -n "$x" ]; do
+        # [[ -z "$x" || "$x" == \#* || "$x" == \[* ]] && continue  # || "$x" == [[:space:]]* # skip unnecessary lines
+        case "$x" in
+            ''|\#*|\[* ) continue ;;
+            email*) email=${x#*\"}; email=${email%%\"*} ;;
+            name*) name=${x#*\"}; name=${name%%\"*} ; break ;;
+            #dspEDITOR*) dspEDITOR=${x#*\"}; dspEDITOR=${dspEDITOR%%\"*} ;;
+            #dspPATH*)   dspPATH=${x#*\"}; dspPATH=${dspPATH%%\"*} ;;
+        esac
+    done < $tomlf
 
     pst_data="$home_dir/.local/share/recentchanges"
     home_dir=$pst_data  # change to this for recentchanges reset for removing persistent data
@@ -175,8 +189,7 @@ setup_exports() {
     # mkdir --parents $pst_data
     cache_f="$pst_data/ctimecache.gpg"
     dbtarget="$pst_data/recent.gpg"
-    #echo $email
-    #exit 1
+
     start_user_agent $cache_f $dbtarget $tomlf || exit $?  # Warm the user gpg agent for root to prevent inappropriate ioctl for device in case pinentry tty or curses is used
 }
 checkxdg() {
