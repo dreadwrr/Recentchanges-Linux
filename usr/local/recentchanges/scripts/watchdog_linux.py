@@ -527,9 +527,6 @@ def main(appdata_local, home_dir, output_file, CACHE_F, cdir, pid_file, lockfile
         if d:
             appdata_local = os.path.dirname(d)
         icon_path = os.path.join(appdata_local, "Resources", "recentchanges.png")  # os.path.join(Path(__file__).parent.parent, "Resources", "recentchanges.png")
-        with open("/home/guest/parser", "w") as f:
-            f.write(icon_path)
-
 
         icon_pixmap = QPixmap(str(icon_path))
         icon = QIcon(icon_pixmap)
