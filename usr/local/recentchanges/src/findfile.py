@@ -587,7 +587,8 @@ def main(localappdata, action, filename, extension, basedir, usr, dspEDITOR, dsp
                 )
 
                 filter_toml = pst_data / "filter.toml"
-                filters = get_toml(filter_toml, localappdata, "filter.toml", "filter.toml", "filter", usr, uid, gid)
+                default_filter = localappdata / "config" / "filter.toml"
+                filters = get_toml(filter_toml, default_filter, "filter.toml", "filter", usr, uid, gid, platform="Linux")
                 if not filters:
                     return 1
 

@@ -195,7 +195,10 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
 
     escaped_user = re.escape(usr)
 
-    filters = get_toml(filters_toml, appdata_local, "filter.toml", "filter.toml", "filter", usr, uid, gid)
+    # config = get_toml(toml_file, default_conf, "config.toml", "configuration", user, uid, gid, first_time_setup=True, platform="linux")
+    # appdata_local, "filter.toml"
+    default_filter = appdata_local / "config" / "filter.toml"
+    filters = get_toml(filters_toml, default_filter, "filter.toml", "filter", usr, uid, gid, platform="Linux")
     if not filters:
         return 1
 
