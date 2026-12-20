@@ -1,10 +1,11 @@
-# 12/05/2026              Qt gui linux                 Developer buddy 6.8
+# 12/19/2026              Qt gui linux                 Developer buddy 6.8
 import glob
 import logging
 import multiprocessing
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -24,7 +25,6 @@ from src.config import update_j_settings
 from src.config import update_toml_setting
 from src.config import update_toml_values
 from src.configfunctions import check_config
-from src.configfunctions import find_gnupg_home
 from src.configfunctions import get_config
 from src.configfunctions import get_toml
 from src.configfunctions import find_install
@@ -77,7 +77,6 @@ from src.qtfunctions import check_for_updates
 from src.qtfunctions import clear_from_extn_tbl
 from src.qtfunctions import commit_note_history
 from src.qtfunctions import fill_extensions
-# from src.qtfunctions import get_help
 from src.qtfunctions import get_history_view
 from src.qtfunctions import get_timezone
 from src.qtfunctions import has_log_data
@@ -104,7 +103,6 @@ from src.rntchangesfunctions import check_utility
 from src.rntchangesfunctions import display
 from src.rntchangesfunctions import get_diff_file
 from src.rntchangesfunctions import get_linux_distro
-from src.rntchangesfunctions import multi_value
 from src.rntchangesfunctions import name_of
 from src.rntchangesfunctions import porteus_linux_check
 from src.rntchangesfunctions import removefile
@@ -584,6 +582,7 @@ class MainWindow(QMainWindow):
         self.ui.actionAbout.triggered.connect(lambda: help_about(self.lclhome, self.ui.hudt, self.app_version))
         self.ui.actionResource.triggered.connect(self.open_resource)
 
+        # from src.qtfunctions import get_help
         # self.ui.actionHelp.triggered.connect(lambda: get_help(self.lclscripts, self.resources, self.ui.hudt))
         # self.ui.actionHelp.triggered.connect(lambda: get_vrn("-h"))
         self.ui.actionHelp.triggered.connect(self.get_help)
@@ -1317,12 +1316,9 @@ class MainWindow(QMainWindow):
 
                 dspPATH = self.dspPATH
                 if dspEDITOR != self.dspEDITOR or new_dspPATH != dspPATH_frm:
-                    dspPATH = ""
-                    if dspEDITOR:
-                        dspEDITOR = multi_value(dspEDITOR)
-                        dspEDITOR, dspPATH = resolve_editor(dspEDITOR, new_dspPATH, toml)
-                        if not dspEDITOR:
-                            raise ConfigurationError
+                    dspEDITOR, dspPATH = resolve_editor(dspEDITOR, new_dspPATH, toml)
+                    if dspEDITOR is None:
+                        raise ConfigurationError
 
                 is_python = False
                 if python != self.python:
@@ -3850,8 +3846,7 @@ def start_main_window():
     setup_logger(log_path, ll_level, process_label="mainwindow")
 
     gnupg_home = os.getenv("GNUPGHOME")
-    if not gnupg_home:
-        gnupg_home = home_dir / ".gnupg"  # Windows sets to bundled gpg and sets environment
+
     gpg_path = shutil.which("gpg")
     if not gpg_path:
         QMessageBox.critical(None, "Error", "Unable to verify gpg in path. Likely path was partially initialized. quitting")  # QMessageBox.warning(None, "")
@@ -3897,9 +3892,9 @@ def start_main_window():
                             is_curses = False
 
                             pinentry = None
-                            if gnupg_home:
-                                cfg = parse_gpg_agent_conf(gnupg_home)
-                                pinentry = cfg.get("pinentry-program")
+
+                            cfg = parse_gpg_agent_conf(gnupg_home, home_dir)
+                            pinentry = cfg.get("pinentry-program")
 
                             if pinentry and ("tty" in pinentry or "curses" in pinentry):
                                 is_curses = any(x in pinentry.lower() for x in ("tty", "curses"))
@@ -3941,7 +3936,7 @@ def start_main_window():
 
             iqt = True
             j_settings = {}  # load it once. dump often to avoid desync but saves on unecessary reads
-            load_j_settings(basedir, appdata_local, json_file, j_settings, usr, uid, gid, iqt)
+            load_j_settings(basedir, appdata_local, json_file, j_settings, usr, uid, gid, platform="Linux", iqt=iqt)
             # if drive is not "/" resolve partuuid. store info in json under suffix ie sda3
             cache_s, systimeche, suffix, driveTYPE = setup_drive_cache(
                 basedir, appdata_local, dbopt, dbtarget, json_file, toml_file, cache_s_str,
@@ -3954,15 +3949,26 @@ def start_main_window():
             json_dump = False
 
             # from user install
+            gpg_home = j_settings.get("gnupghome")
+            # if in environment
             if gnupg_home:
-                gpg_home = j_settings.get("gnupghome")
                 if str(gnupg_home) != gpg_home:
                     j_settings["gnupghome"] = str(gnupg_home)
                     json_dump = True
-            else:
-                gnupg_home = find_gnupg_home(json_file, None, j_settings, iqt=True)  # detect and save
-                if gnupg_home:
-                    json_dump = True
+            # already ran below and in json
+            elif gpg_home:
+                gnupg_home = gpg_home
+            # not in environment or json try to find it and set the json
+            elif not gpg_home:
+                result = subprocess.run(["gpgconf", "--list-dirs", "homedir"], capture_output=True, text=True)  # detect and save
+                if result.returncode == 0:
+                    gpg_home = result.stdout.strip()
+
+                if not gpg_home:
+                    gpg_home = home_dir / ".gnupg"  # Windows sets to bundled gpg and sets environment
+                gnupg_home = gpg_home
+                j_settings["gnupghome"] = gpg_home
+                json_dump = True
 
             distro_name = j_settings.setdefault("/", {}).get("distro_name")
             if not distro_name:
