@@ -1,7 +1,5 @@
-12/18/2026 updated repo with 6.8 and testing before release <br><br>
-
-version 6.6.0.0 <br>
-Last updated: 10/26/2026 <br>
+version 6.8.0 <br>
+Last updated: 12/19/2026 <br>
 
 
 ![Alt text](https://i.imgur.com/gqbO4HB.png)![Alt text](https://i.imgur.com/Gq26b0B.png) <br>
