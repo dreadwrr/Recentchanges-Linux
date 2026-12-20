@@ -585,7 +585,6 @@ class AlarmClock(QWidget):
             self.player.setSource(QUrl.fromLocalFile(self.sound_file))
             self.player.play()
         else:
-            print("??")
             self.beep(self.beep_file)
 
     def alarm_stop(self):
