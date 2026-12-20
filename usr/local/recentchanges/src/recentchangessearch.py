@@ -722,7 +722,7 @@ def main(argone, argtwo, usr, pwrd, argf="bnk", method="", iqt=False, drive=None
 
                     # check
                     if is_porteus:
-                        root_target, validrlt = copy_files(basedir, sortcomplete, tmpopt, argone, thetime, argtwo, usr, uid, gid, tempwork, autooutput, xzmname, cmode, start_dt, end_dt, range_sec, fmt, script_dir, return_early, logger)
+                        root_target, _, validrlt = copy_files(basedir, sortcomplete, tmpopt, argone, thetime, argtwo, usr, uid, gid, tempwork, autooutput, xzmname, cmode, start_dt, end_dt, range_sec, fmt, script_dir, return_early, logger)  # endtm
 
                         if return_early:
                             if root_target and validrlt:

@@ -1229,7 +1229,7 @@ def copy_files(basedir, sortcomplete, tmpopt, argone, thetime, argtwo, usr, uid,
     shutil.rmtree(tmp)
     # shutil.rmtree(atmp)
 
-    return rlt, validrlt
+    return rlt, endtm, validrlt
 
 
 # size and owner. smallest size first and alphabetically by owner
