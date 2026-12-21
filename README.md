@@ -25,6 +25,7 @@ Full commandline support with recentchanges being in path<br><br>
 commands: <br>
 recentchanges <br>
 recentchanges search <br>
+recentchanges --SRC <br>
 recentchanges gui <br>
 recentchanges query <br>
 recentchanges reset <br><br>
