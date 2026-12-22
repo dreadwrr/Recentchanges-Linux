@@ -12,6 +12,7 @@ from .configfunctions import find_install
 from .configfunctions import get_config
 from .gpgcrypto import GPGStatus
 from .gpgcrypto import get_cipher_key
+from .gpgcrypto import wrap_key
 from .gpgcrypto import start_user_agent
 from .gpgkeymanagement import delete_gpg_keys
 from .pysql import get_mime_map
@@ -19,7 +20,7 @@ from .pyfunctions import is_integer
 from .pyfunctions import parse_datetime
 from .rntchangesfunctions import name_of
 # from .rntchangesfunctions import cprint
-# 11/27/2026
+# 12/22/2026
 
 
 def blank_count(curs):
@@ -208,7 +209,10 @@ def main(appdata_local=None, home_dir=None, user=None, email=None, reset=None, d
 
                 if os.path.isfile(dbopt):
                     k = get_cipher_key(dbtarget, email, user=user)
+                    if not k:
+                        return 1  # key missing or broken
                     with sqlcipher3.connect(dbopt) as conn:
+                        k = wrap_key(k)
                         conn.set_key(k)
                         k = b'\x00' * len(k)
                         # conn.execute(f'PRAGMA key = "x\'{p.hex()}\'"')
