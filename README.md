@@ -1,7 +1,8 @@
 version 6.8.0 <br>
 Last updated: 12/22/2026 <br>
 Hot fixes: <br>
-query.py ln 212 needs to be moved down and k = wrap_key(k) added and from .gpgcrypto import wrap_key at the top <br>
+query.py ln 212 needs to be moved down and k = wrap_key(k) added <br>
+also add from .gpgcrypto import wrap_key at the top <br>
 posted to repo but will include change in pyinstaller version <br><br>
 
 ![Alt text](https://i.imgur.com/gqbO4HB.png)![Alt text](https://i.imgur.com/Gq26b0B.png) <br>
