@@ -99,6 +99,7 @@ This version can be built with pyinstaller with main.spec. to build a binary wit
 build from steps at PyInstaller repo<br>
 https://github.com/dreadwrr/Linux-Pyinstaller <br><br>
 
+Next follow steps below for typical pyinstaller setup (recommended) or go to AppImage/ in pyinstaller repo to make AppImage <br><br>
 
 then launcher script /usr/local/bin/recentchanges and polkit have to be changed. <br><br>
 1. in /usr/local/bin/recentchanges change "$app_install"/recentchanges to "$app_install"/main in the two areas <br><br>
