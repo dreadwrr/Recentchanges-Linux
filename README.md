@@ -135,7 +135,8 @@ and reset config files <br>
 
 
 ##
-picture for graphic https://i.imgur.com/UoL7CHQ.jpeg<br><br>
+picture for graphic Cerberus https://i.imgur.com/UoL7CHQ.jpeg<br>
+picture for graphic Ninjutsu https://i.imgur.com/F1wV4z6.png<br><br>
 alarm clock ui https://github.com/dreadwrr/pyqtalarm <br>
 ui source file https://drive.google.com/file/d/1TjprEuGbD-yBa4R6ep6o9CFI91Ypgn0R/view?usp=sharing<br>
 <br>
