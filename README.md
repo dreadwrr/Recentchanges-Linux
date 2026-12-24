@@ -1,4 +1,3 @@
-version 6.8.0 <br>
 Last updated: 12/22/2026 <br>
 Hot fixes: <br>
 query.py ln 212 needs to be moved down and k = wrap_key(k) added <br>
