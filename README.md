@@ -1,10 +1,5 @@
 Last updated: 12/22/2026 <br>
-Hot fixes: <br>
-query.py ln 212 needs to be moved down and k = wrap_key(k) added <br>
-also add from .gpgcrypto import wrap_key at the top <br>
-posted to repo but will include change in pyinstaller version <br><br>
-also ln 276 where it says SELECT filename, mime_id change to SELECT DISTINCT filename, mime_id <br>
-for accurate extension mime and directory count <br><br>
+[Hot fixes](https://docs.google.com/document/d/1EJAKd1v41LTLN74eXHf5N_BdvGYlfU5Ai8oWBDSGeho/edit?tab=t.0#bookmark=id.9ocowlfaqqs8) <br><br>
 ![Alt text](https://i.imgur.com/gqbO4HB.png)![Alt text](https://i.imgur.com/Gq26b0B.png) <br>
 
 Linux file search application with hybrid analysis <br>
